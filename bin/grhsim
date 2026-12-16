@@ -1,0 +1,227 @@
+#!/usr/bin/env -S python3 -I
+"""Generate a GRHSIM C++ model from FIRRTL, SystemVerilog and Verilog sources."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import sys
+import tempfile
+
+LANGUAGES = {".fir": "firrtl", ".firrtl": "firrtl", ".v": "sv", ".sv": "sv"}
+
+
+def use_release_python():
+    script = Path(__file__).resolve()
+    venv = script.parents[1] / "build/venv"
+    python = venv / "bin/python"
+    if not (venv / "pyvenv.cfg").is_file() or not os.access(python, os.X_OK):
+        sys.exit(f"grhsim: missing virtual environment. Run {script.parents[1] / 'install.sh'}")
+    if Path(sys.prefix).resolve() != venv.resolve() or not sys.flags.isolated:
+        os.execv(python, [str(python), "-I", str(script), *sys.argv[1:]])
+
+
+def list_tokens(path):
+    with path.open(encoding="utf-8") as stream:
+        for number, line in enumerate(stream, 1):
+            try:
+                for word in shlex.split(line, comments=True):
+                    if word.startswith("//"):
+                        break
+                    yield os.path.expandvars(word)
+            except ValueError as error:
+                raise ValueError(f"{path}:{number}: {error}") from error
+
+
+def read_inputs(arguments, base, sources, flags, includes, stack=()):
+    """Expand mixed-language file lists before passing sources to Wolvrix."""
+    tokens = iter(arguments)
+    for token in tokens:
+        if token in ("-f", "-F", "-I", "-D", "-y", "-v"):
+            value = next(tokens, "")
+            if not value or value.startswith(("-", "+")):
+                raise ValueError(f"{token} requires an argument")
+            if token in ("-f", "-F"):
+                path = (base / value).resolve()
+                if path in stack:
+                    raise ValueError(f"recursive file list: {path}")
+                root = path.parent if token == "-F" else Path.cwd()
+                read_inputs(list_tokens(path), root, sources, flags, includes, (*stack, path))
+                continue
+            if token in ("-y", "-v"):
+                flags.extend((token, str(base / value)))
+                continue
+            token += value
+        if token.startswith(("-I", "+incdir+")):
+            names = [token[2:]] if token.startswith("-I") else token.split("+")[2:]
+            for name in names:
+                if not name:
+                    raise ValueError("empty include directory")
+                directory = str((base / name).resolve())
+                if directory not in includes:
+                    includes.append(directory)
+                    flags.extend(("-I", directory, "-y", directory))
+        elif token.startswith(("-D", "+define+", "+libext+")):
+            flags.append(token)
+        elif token.startswith(("-", "+")):
+            raise ValueError(f"unsupported option {token}")
+        else:
+            path = base / token
+            language = LANGUAGES.get(path.suffix.lower())
+            if not language:
+                raise ValueError(f"unsupported source {token}, expected .fir, .firrtl, .sv or .v")
+            if not path.is_file():
+                raise ValueError(f"input file not found: {path}")
+            sources.append({"language": language, "path": str(path)})
+
+
+def parse_args():
+    from importlib.metadata import version
+
+    parser = argparse.ArgumentParser(
+        prog="grhsim", allow_abbrev=False, description=__doc__,
+        usage="%(prog)s [--cc] --top-module TOP [--Mdir DIR] [input options] FILE ...",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""inputs:
+  FILE              .fir, .firrtl, .sv or .v, in any combination
+  -f LIST, -F LIST  Read a file list relative to the working directory (-f)
+                    or to the list's directory (-F). A list can replace FILE.
+  -I DIR            Search includes, modules and FIRRTL resources (+incdir+DIR)
+  -D NAME[=VALUE]   Define a macro (also +define+NAME[=VALUE])
+  -y DIR, -v FILE   Search a library directory or load a library file
+
+example:
+  grhsim --cc --top-module SimTop --Mdir obj_dir SimTop.fir SimJTAG.v +define+DIFFTEST""")
+    parser.add_argument("--version", action="version", version=f"grhsim (Wolvrix {version('wolvrix')})")
+    parser.add_argument("--cc", action="store_true", help="emit C++ and a Makefile (default)")
+    parser.add_argument("--top-module", required=True, metavar="TOP", help="top-level module")
+    parser.add_argument("--Mdir", dest="output", type=Path, default=Path("obj_dir"), metavar="DIR",
+                        help="model output directory (default: obj_dir)")
+    args, inputs = parser.parse_known_args()
+    if not re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", args.top_module):
+        parser.error("--top-module must be a simple identifier")
+
+    sources, flags, includes = [], [], []
+    try:
+        read_inputs(inputs, Path.cwd(), sources, flags, includes)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+    if not sources:
+        parser.error("provide source files or a file list with -f or -F")
+    return args.top_module, args.output, dict(
+        sources=sources, tops=[args.top_module], slang_args=flags,
+        firrtl_options={"resource_roots": includes, "lower_threads": 4},
+    )
+
+
+def generate(session, top, request, output):
+    design = "design.main"
+    print(f"grhsim: reading {len(request['sources'])} source(s) for {top}", flush=True)
+    session.read_sources(**request, out_design=design)
+    if not session.history()[-1]["success"]:
+        raise RuntimeError("source ingestion failed")
+
+    def run(name, *options, keep_symbols=False):
+        session.run_pass(name, design=design, args=list(options), keep_declared_symbols=keep_symbols)
+        result = session.history()[-1]
+        if not result["success"]:
+            raise RuntimeError(f"{name} failed")
+        return result["changed"]
+
+    threads = f"-threads={min(16, os.cpu_count() or 1)}"
+    print(f"grhsim: flattening and simplifying {top}", flush=True)
+    run("xmr-resolve", keep_symbols=True)
+    run("hier-flatten", threads, "-sym-protect=stateful", keep_symbols=True)
+    common = [f"-top={top}", threads]
+    for step in ("two-state", "import", "normalize"):
+        run("grhsim-simplify-" + step, *common)
+
+    # Bound cross-pass convergence on long pipelines.
+    def fold():
+        return run("grhsim-simplify-fold", *common, "-require-dead-operation")
+
+    for _ in range(16):
+        changed = fold()
+        changed |= run("grhsim-simplify-share", *common)
+        changed |= run("grhsim-simplify-cheapen", *common)
+        state_changed = run("grhsim-simplify-state", *common)
+        if not changed and not state_changed:
+            break
+    else:
+        if state_changed:
+            fold()
+
+    run("grhsim-partition-decode", *common)
+    run("grhsim-simplify-verify", *common)
+    print(f"grhsim: partitioning {top}", flush=True)
+    partition = [*common, "-in-memory", "-partition-mode=event-two-layer", "-capacity=16"]
+    run("grhsim-partition-cones", *partition)
+    run("grhsim-partition-coarsen", *common, "-in-memory")
+    run("grhsim-partition-merge", *partition, "-exact-wake-sources", "-same-activity", "-epsilon=0.01")
+    run("grhsim-partition-verify-events", *common, "-in-memory")
+
+    print(f"grhsim: emitting C++ for {top}", flush=True)
+    emit = [*common, "-dispatch=gsim-byte", "-elide-perf-counters=1"]
+    run("grhsim-partition-local", *common)
+    run("grhsim-partition-shape", *emit)
+    run("grhsim-partition-verify-plan", *common)
+    run("grhsim-partition-skeleton", *emit)
+    run("grhsim-emit", *common, f"-output={output}")
+
+
+def previous_sources(output, top):
+    """Only prune numbered translation units recorded by a prior emission."""
+    path = output / "manifest.json"
+    makefile = output / "Makefile"
+    if not path.exists() and not makefile.exists():
+        return set()
+    if path.is_file() and makefile.is_file():
+        manifest = json.loads(path.read_text())
+        with makefile.open() as stream:
+            generated = stream.readline().strip() == "# Generated by grhsim-emit."
+        if (generated and isinstance(manifest, dict) and manifest.get("schema") == "grhsim-emit-model-v1"
+                and manifest.get("header") == f"grhsim_{top}.hpp" and isinstance(manifest.get("sources"), list)):
+            return {name for name in manifest["sources"]
+                    if isinstance(name, str) and re.fullmatch(rf"grhsim_{top}_(tu|tables)[0-9]+\.cpp", name)}
+    raise ValueError(f"use a separate --Mdir for {top}, existing output in {output} belongs to another build")
+
+
+def main():
+    use_release_python()
+    import wolvrix
+
+    top, output, request = parse_args()
+    output.mkdir(parents=True, exist_ok=True)
+    previous = previous_sources(output, top)
+    with tempfile.TemporaryDirectory(dir=output, prefix=".grhsim-") as work:
+        scratch = Path(work).resolve()
+        os.environ["WOLVRIX_INGEST_TRANSACTION_DIR"] = str(scratch / "ingest")
+        model = scratch / "model"
+        with wolvrix.Session() as session:
+            generate(session, top, request, model)
+        manifest = json.loads((model / "manifest.json").read_text())
+        if manifest["header"] != f"grhsim_{top}.hpp" or manifest["class"] != f"GrhSIM_{top}":
+            raise RuntimeError(f"unexpected generated model name for {top}")
+        files = list(model.iterdir())
+        replacing = (output / "manifest.json").exists()
+        for file in files:
+            dest = output / file.name
+            if dest.is_dir() or (dest.exists() and not replacing):
+                raise ValueError(f"refusing to overwrite {dest}")
+        for file in files:
+            file.replace(output / file.name)
+        for name in previous.difference(manifest["sources"]):
+            (output / name).unlink(missing_ok=True)
+    print(f"grhsim: generated {output / manifest['header']} and {output / 'Makefile'}")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ImportError, OSError, RuntimeError, ValueError) as error:
+        if getattr(error, "diagnostics", None):
+            # The session already printed the source diagnostics.
+            sys.exit("grhsim: generation failed")
+        sys.exit(f"grhsim: {error}")
