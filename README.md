@@ -9,6 +9,12 @@ hierarchy and generates a C++ class and a Makefile.
 You can [drive the model from C++](#run-a-mixed-language-example) or
 [run XiangShan with DiffTest](#run-xiangshan-with-difftest).
 
+## TODO
+
+- [ ] Support waveform capture in DiffTest.
+- [ ] Support saving and restoring snapshots in DiffTest.
+- [ ] Support multithreaded simulation.
+
 ## Install
 
 ### Prerequisites
