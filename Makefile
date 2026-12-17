@@ -13,22 +13,25 @@ export CC CXX
 
 .PHONY: py_install submodules
 py_install: submodules
-	"$(PYTHON)" -m venv "$(VENV)"
+	"$(PYTHON)" -m venv "$(or $(realpath $(VENV)),$(VENV))"
 	"$(VENV)/bin/python" -m pip install --verbose --force-reinstall \
 		--config-settings=build-dir="$(CURDIR)/build/wolvrix" \
-		--config-settings=build.targets=wolvrix_python ./wolvrix
+		--config-settings='build.targets=wolvrix_python;wolvrix-libfst' ./wolvrix
 	"$(VENV)/bin/python" -I -c 'import wolvrix; wolvrix.Session().close()'
-	@echo 'Activate with: source "$(CURDIR)/$(VENV)/bin/activate"'
+	@bin/grhsim --fst-include
+	@bin/grhsim --fst-library
+	@echo 'Activate with: source "$(abspath $(VENV))/bin/activate"'
 
 submodules:
 	git submodule update --init --recursive
 
-TEST_DIR ?= $(CURDIR)/build/test
-.PHONY: test
-test:
-	@mkdir -p "$(TEST_DIR)/tmp"
-	PATH="$(CURDIR)/bin:$$PATH" bash tests/cli.sh "$(TEST_DIR)"
-	$(MAKE) -C "$(TEST_DIR)/model"
-	TMPDIR="$(TEST_DIR)/tmp" $(CXX) -std=c++20 -I"$(TEST_DIR)/model" tests/mixed.cpp \
-		"$(TEST_DIR)/model/libgrhsim_top.a" -o "$(TEST_DIR)/check"
-	"$(TEST_DIR)/check"
+EXAMPLE_DIR ?= build/example
+
+.PHONY: example
+example:
+	bin/grhsim --cc --top-module Accumulator --Mdir "$(EXAMPLE_DIR)" \
+		example/Accumulator.fir example/Adder.sv
+	$(MAKE) -C "$(EXAMPLE_DIR)"
+	$(CXX) -std=c++20 -I"$(EXAMPLE_DIR)" example/tb.cpp \
+		"$(EXAMPLE_DIR)/libgrhsim_Accumulator.a" -o "$(EXAMPLE_DIR)/sim"
+	"$(EXAMPLE_DIR)/sim"

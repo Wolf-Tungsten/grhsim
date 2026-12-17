@@ -82,7 +82,7 @@ def parse_args():
 
     parser = argparse.ArgumentParser(
         prog="grhsim", allow_abbrev=False, description=__doc__,
-        usage="%(prog)s [--cc] --top-module TOP [--Mdir DIR] [input options] FILE ...",
+        usage="%(prog)s [--cc] [--trace-fst] [--snapshot] --top-module TOP [--Mdir DIR] [input options] FILE ...",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""inputs:
   FILE              .fir, .firrtl, .sv or .v, in any combination
@@ -96,10 +96,29 @@ example:
   grhsim --cc --top-module SimTop --Mdir obj_dir SimTop.fir SimJTAG.v +define+DIFFTEST""")
     parser.add_argument("--version", action="version", version=f"grhsim (Wolvrix {version('wolvrix')})")
     parser.add_argument("--cc", action="store_true", help="emit C++ and a Makefile (default)")
-    parser.add_argument("--top-module", required=True, metavar="TOP", help="top-level module")
+    parser.add_argument("--trace-fst", action="store_true", help="emit on-demand FST waveform support")
+    parser.add_argument("--snapshot", action="store_true", help="emit model save and restore methods")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--top-module", metavar="TOP", help="top-level module")
+    mode.add_argument("--fst-include", action="store_true", help="print the libfst include directory and exit")
+    mode.add_argument("--fst-library", action="store_true", help="print the libfst archive path and exit")
     parser.add_argument("--Mdir", dest="output", type=Path, default=Path("obj_dir"), metavar="DIR",
                         help="model output directory (default: obj_dir)")
     args, inputs = parser.parse_known_args()
+    if args.fst_include or args.fst_library:
+        if inputs or args.cc or args.trace_fst or args.snapshot:
+            parser.error("use --fst-include or --fst-library alone")
+        root = Path(__file__).resolve().parents[1]
+        path = root / ("wolvrix/external/libfst/src/fstapi.h" if args.fst_include
+                       else "build/wolvrix/libwolvrix-libfst.a")
+        if not path.is_file():
+            parser.error(f"missing {path}. Run {root / 'install.sh'}")
+        print(path.parent if args.fst_include else path)
+        sys.exit(0)
+    if args.trace_fst:
+        os.environ["WOLVRIX_GRHSIM_WAVEFORM"] = "1"
+    if args.snapshot:
+        os.environ["WOLVRIX_GRHSIM_SNAPSHOT"] = "1"
     if not re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", args.top_module):
         parser.error("--top-module must be a simple identifier")
 
