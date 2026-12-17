@@ -10,6 +10,11 @@ mixed FIRRTL, SystemVerilog and Verilog designs into two-state C++20 models.
 [Simulate XiangShan](#run-xiangshan-with-difftest) ·
 [Compare CoreMark results](#xiangshan-coremark-results)
 
+## TODO
+
+- [x] [Capture waveforms](#record-a-cycle-window) and [save and restore snapshots](#save-and-resume-coremark) in DiffTest.
+- [ ] Support multithreaded simulation.
+
 ## Install
 
 The standalone example needs a C++20 compiler, CMake 3.26 or newer,
@@ -326,6 +331,9 @@ with matching final instruction and cycle counts. See
 
 ## XiangShan CoreMark results
 
+GRHSIM is a high-performance **single-threaded simulator**.
+Multithreaded simulation is in development.
+
 ### Functional comparison
 
 **GRHSIM matched Verilator exactly.** All 493,499 DiffTest commit records
@@ -346,20 +354,26 @@ DiffTest, reached `HIT GOOD TRAP` and reported identical CoreMark CRCs.
 
 ### Simulation performance
 
-GRHSIM delivered **1.501× the aggregate throughput of GSIM**. Rates use
-guest cycles per second of host wall time, independent of the guest timer.
+GRHSIM delivered **1.496×** GSIM's per-process throughput and **1.501×**
+its aggregate throughput across eight independent processes.
+Rates use guest cycles per second of host wall time, independent of the
+guest timer.
 
 | Simulator | Per process (kHz) | Aggregate (kHz) | Batch wall time (s) |
 | --- | ---: | ---: | ---: |
-| GRHSIM | 7.382 | 58.417 | 41.45 |
+| GRHSIM | **7.382** | **58.417** | 41.45 |
 | GSIM | 4.933 | 38.914 | 62.25 |
 
-These are medians of three batches per simulator, each running eight
-independent CoreMark processes on the V-Cache CCD of a Ryzen 9 7950X3D.
+These are medians of three batches per simulator on the V-Cache CCD of
+a Ryzen 9 7950X3D. Each process ran the full CoreMark workload on one core.
 Both builds used independent LLVM PGO training and ran with NEMU enabled.
 GRHSIM included waveform and snapshot support, both idle during timing.
 
 ### Build time and peak memory
+
+Compared with GSIM, GRHSIM used **36.5% less peak memory** to generate C++.
+It reduced `emu` build time by **47.8%** without PGO and **76.5%** for
+the final PGO build.
 
 | Stage | GRHSIM time | GSIM time | GRHSIM peak | GSIM peak |
 | --- | ---: | ---: | ---: | ---: |
