@@ -380,30 +380,42 @@ DiffTest, reached `HIT GOOD TRAP` and reported identical CoreMark CRCs.
 
 ### Simulation performance with eight concurrent processes
 
-On the same [SystemVerilog](#xiangshan-systemverilog) input, GRHSIM
-delivered **2.179×** Verilator's aggregate throughput. Compared with
-GSIM, GRHSIM delivered **1.471×** the throughput with FIRRTL + SV and
-**1.137×** with SystemVerilog.
+Without LLVM PGO, GRHSIM ran at **3.998×** Verilator's per-process rate
+on the same [SystemVerilog](#xiangshan-systemverilog) input. Relative to
+GSIM, GRHSIM's per-process rate was **1.821×** with FIRRTL + SV and
+**1.513×** with SystemVerilog.
 
-| Simulator | Input | Per process (kHz) | Aggregate (kHz) | Batch wall time (s) |
-| --- | --- | ---: | ---: | ---: |
-| GRHSIM | FIRRTL + SV | **7.371** | **57.282** | 42.27 |
-| GRHSIM | SystemVerilog | **5.663** | **44.291** | 54.66 |
-| GSIM | FIRRTL | 4.912 | 38.938 | 62.21 |
-| Verilator | SystemVerilog | 2.556 | 20.328 | 119.10 |
+| Simulator | Input | LLVM PGO | Per process (kHz) | Aggregate (kHz) | Batch wall time (s) |
+| --- | --- | --- | ---: | ---: | ---: |
+| GRHSIM | FIRRTL + SV | Off | **5.411** | **43.096** | 56.18 |
+| GRHSIM | SystemVerilog | Off | **4.497** | **35.808** | 67.62 |
+| GSIM | FIRRTL | Off | 2.971 | 23.477 | 103.18 |
+| Verilator | SystemVerilog | Off | 1.125 | 8.951 | 270.49 |
+| GRHSIM | FIRRTL + SV | On | **7.371** | **57.282** | 42.27 |
+| GRHSIM | SystemVerilog | On | **5.663** | **44.291** | 54.66 |
+| GSIM | FIRRTL | On | 4.912 | 38.938 | 62.21 |
+| Verilator | SystemVerilog | On | 2.556 | 20.328 | 119.10 |
+
+**GRHSIM speedup in aggregate throughput across all eight processes**
+
+| GRHSIM input | Baseline | Without PGO | With PGO |
+| --- | --- | ---: | ---: |
+| SystemVerilog | Verilator (SystemVerilog) | **4.000×** | **2.179×** |
+| FIRRTL + SV | GSIM (FIRRTL) | **1.836×** | **1.471×** |
+| SystemVerilog | GSIM (FIRRTL) | **1.525×** | **1.137×** |
 
 Each batch ran eight independent single-threaded processes, one per
 physical core on the 96 MiB V-Cache CCD of a Ryzen 9 7950X3D. Each process
 ran the full two-iteration CoreMark image with NEMU and DRAMsim3. Each
-build used its own LLVM PGO profile. Commit tracing was off throughout
+PGO build used its own CoreMark profile. Commit tracing was off throughout
 timing. GRHSIM's waveform and snapshot support stayed idle.
 
-We ran three batches per GRHSIM input, with seven GSIM batches interleaved
-before and after them, then three Verilator batches on the same cores.
-The table reports medians across batches. Within a batch, the per-process
+For each PGO setting, we interleaved three batches per GRHSIM input with
+seven GSIM batches, then ran three Verilator batches on the same cores.
+The rates and times are medians across batches. Within a batch, the per-process
 rate is the median of the eight workers' rates. Aggregate throughput uses
 the total guest cycles divided by host wall time from the first start to
-the last finish.
+the last finish. Speedups use unrounded rates.
 
 ### Build time and peak memory
 
