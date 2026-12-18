@@ -242,7 +242,8 @@ export PATH="$GRHSIM_HOME/build/tools:$PATH"
 
 Use a fresh directory to avoid reusing RTL or object files from another
 simulator. GRHSIM `f25236971e` pins Wolvrix `1614f78e46` and supports
-both FIRRTL and SystemVerilog with the XiangShan revision below.
+both mixed FIRRTL + SV and split SystemVerilog inputs with the XiangShan
+revision below.
 
 ```sh
 cd "$GRHSIM_HOME/.."
@@ -270,9 +271,11 @@ the subsequent compilation. The model runs on one thread.
 make -j8 emu GRHSIM=1 WITH_CHISELDB=0 WITH_CONSTANTIN=0
 ```
 
-The first build downloads Scala dependencies, generates
-`build/rtl/SimTop.fir`, then compiles the model and DiffTest into
-`build/emu`. To stop after C++ generation, replace `emu` with `emu-mk`.
+The first build downloads Scala dependencies and generates
+`build/rtl/SimTop.fir`. GRHSIM combines this FIRRTL design with the
+surrounding SystemVerilog and Verilog modules to generate C++. The build
+then compiles the model and DiffTest into `build/emu`. To stop after C++
+generation, replace `emu` with `emu-mk`.
 The model is in `build/grhsim-compile/model/`.
 
 #### XiangShan SystemVerilog
@@ -287,7 +290,7 @@ make -j8 emu GRHSIM=1 CHISEL_TARGET=systemverilog WITH_CHISELDB=0 WITH_CONSTANTI
 ```
 
 The same CoreMark, waveform and snapshot commands below work with both
-inputs. Omit `CHISEL_TARGET` to use FIRRTL.
+inputs. Omit `CHISEL_TARGET` to use the mixed FIRRTL + SV input.
 
 ### 4. Run CoreMark
 
@@ -352,9 +355,14 @@ Multithreaded simulation is in development.
 
 ### Functional comparison
 
-**GRHSIM matched Verilator exactly with both SystemVerilog and FIRRTL.**
-With and without LLVM PGO, all 493,499 DiffTest commit records from each
-GRHSIM run matched the Verilator reference byte for byte.
+**GRHSIM matched Verilator exactly with both input formats.**
+In the **FIRRTL + SV** build, the main XiangShan design is in FIRRTL and
+the surrounding modules are in SystemVerilog and Verilog. The
+**SystemVerilog** build uses XiangShan's split RTL directly.
+
+In separate runs with commit tracing enabled, all 493,499 DiffTest records
+from each GRHSIM build matched Verilator byte for byte, with and without
+LLVM PGO.
 
 **GSIM diverged on the first timer read.** GSIM `4ffac766` omitted XiangShan's
 RTC clock divider (÷100). The first `mtime` read returned 2,082 in GSIM
@@ -362,50 +370,66 @@ and 18 in both GRHSIM and Verilator.
 
 | Simulator | Commit trace vs. Verilator | Commit records | Instructions | Guest cycles | Guest time (ms) |
 | --- | --- | ---: | ---: | ---: | ---: |
-| Verilator | Reference | 493,499 | 663,692 | 302,645 | 2,515 |
-| GRHSIM (SystemVerilog or FIRRTL) | **Exact match** | 493,499 | 663,692 | 302,645 | 2,515 |
-| GSIM | **Mismatch** | 493,554 | 663,764 | 302,785 | 251,417 |
+| Verilator (SystemVerilog) | Reference | 493,499 | 663,692 | 302,645 | 2,515 |
+| GRHSIM (SystemVerilog) | **Exact match** | 493,499 | 663,692 | 302,645 | 2,515 |
+| GRHSIM (FIRRTL + SV) | **Exact match** | 493,499 | 663,692 | 302,645 | 2,515 |
+| GSIM (FIRRTL) | **Mismatch** | 493,554 | 663,764 | 302,785 | 251,417 |
 
-All three ran the same single-core Kunminghu V2 configuration, passed NEMU
+All four configurations used the same single-core Kunminghu V2, passed NEMU
 DiffTest, reached `HIT GOOD TRAP` and reported identical CoreMark CRCs.
 
-### Simulation performance
+### Simulation performance with eight concurrent processes
 
-Rates measure guest cycles per second of host wall time, independent of
-the guest timer. All runs used the full two-iteration CoreMark image,
-NEMU and DRAMsim3. GRHSIM included waveform and snapshot support, both
-idle during timing.
+On the same [SystemVerilog](#xiangshan-systemverilog) input, GRHSIM
+delivered **2.179×** Verilator's aggregate throughput. Compared with
+GSIM, GRHSIM delivered **1.471×** the throughput with FIRRTL + SV and
+**1.137×** with SystemVerilog.
 
-#### Single process on one core
+| Simulator | Input | Per process (kHz) | Aggregate (kHz) | Batch wall time (s) |
+| --- | --- | ---: | ---: | ---: |
+| GRHSIM | FIRRTL + SV | **7.371** | **57.282** | 42.27 |
+| GRHSIM | SystemVerilog | **5.663** | **44.291** | 54.66 |
+| GSIM | FIRRTL | 4.912 | 38.938 | 62.21 |
+| Verilator | SystemVerilog | 2.556 | 20.328 | 119.10 |
 
-With LLVM PGO, GRHSIM reached **5.8764 kHz** with
-[SystemVerilog](#xiangshan-systemverilog) and **7.6693 kHz** with FIRRTL.
+Each batch ran eight independent single-threaded processes, one per
+physical core on the 96 MiB V-Cache CCD of a Ryzen 9 7950X3D. Each process
+ran the full two-iteration CoreMark image with NEMU and DRAMsim3. Each
+build used its own LLVM PGO profile. Commit tracing was off throughout
+timing. GRHSIM's waveform and snapshot support stayed idle.
 
-| Simulator | Input | Without PGO (kHz) | vs. GSIM | LLVM PGO (kHz) | vs. GSIM |
-| --- | --- | ---: | ---: | ---: | ---: |
-| GRHSIM | SystemVerilog | 4.6590 | **1.514×** | 5.8764 | **1.106×** |
-| GRHSIM | FIRRTL (default) | 5.6168 | **1.826×** | 7.6693 | **1.444×** |
-| GSIM | FIRRTL | 3.0766 | 1.000× | 5.3114 | 1.000× |
+We ran three batches per GRHSIM input, with seven GSIM batches interleaved
+before and after them, then three Verilator batches on the same cores.
+The table reports medians across batches. Within a batch, the per-process
+rate is the median of the eight workers' rates. Aggregate throughput uses
+the total guest cycles divided by host wall time from the first start to
+the last finish.
 
-Each rate is the median of three interleaved runs, one emulator at a time
-on the same Ryzen 9 7950X3D V-Cache core. Each PGO build used its own
-CoreMark profile. Ratios compare rates under the same PGO setting.
+### Build time and peak memory
 
-#### Eight concurrent processes on one CCD (FIRRTL)
+Each cell reports one measurement on the same host. Generation starts
+from existing RTL. Clean `emu` builds used Clang 22.1.2 with `-j28` and
+include DiffTest and linking. Peak memory covers the entire stage's
+cgroup, including file cache. Training time is listed separately.
 
-GRHSIM delivered **1.496×** GSIM's per-process throughput and **1.501×**
-its aggregate throughput across eight independent processes.
+#### SystemVerilog
 
-| Simulator | Per process (kHz) | Aggregate (kHz) | Batch wall time (s) |
-| --- | ---: | ---: | ---: |
-| GRHSIM | **7.382** | **58.417** | 41.45 |
-| GSIM | 4.933 | 38.914 | 62.25 |
+GRHSIM took longer to build and used more peak memory than Verilator
+on the same split SystemVerilog input.
 
-These are medians of three batches per simulator on the V-Cache CCD of
-a Ryzen 9 7950X3D. Each process ran the full CoreMark workload on one core.
-Both builds used independent LLVM PGO training.
+| Stage | GRHSIM time | Verilator time | GRHSIM peak | Verilator peak |
+| --- | ---: | ---: | ---: | ---: |
+| Generate C++ | 199.68 s | 174.49 s | 14.20 GiB | 9.75 GiB |
+| Build `emu` without PGO | 333.00 s | 108.74 s | 20.29 GiB | 12.66 GiB |
+| Build instrumented `emu` | 336.66 s | 116.39 s | 20.08 GiB | 12.68 GiB |
+| Build final PGO `emu` | 353.13 s | 121.89 s | 19.92 GiB | 12.57 GiB |
 
-### Build time and peak memory (FIRRTL)
+CoreMark training took 90.14 s for GRHSIM and 335.81 s for Verilator.
+The clean GRHSIM rebuild reproduced the timed model's generated files
+and PGO profile byte for byte. Verilator 5.051 devel (`daf582661`) used
+DiffTest's default single-threaded mode with SLP vectorization disabled.
+
+#### GRHSIM (FIRRTL + SV) vs. GSIM (FIRRTL)
 
 Compared with GSIM, GRHSIM used **36.5% less peak memory** to generate C++.
 It reduced `emu` build time by **47.8%** without PGO and **76.5%** for
@@ -418,8 +442,5 @@ the final PGO build.
 | Build instrumented `emu` | 83.01 s | 169.69 s | 2.53 GiB | 7.84 GiB |
 | Build final PGO `emu` | 75.27 s | 320.29 s | 2.34 GiB | 7.97 GiB |
 
-Each stage ran once on the same host. Generation starts from each backend's
-native FIRRTL inputs. Clean builds used Clang 22.1.2 with `-j28` and include
-DiffTest and linking. Peaks cover each stage's entire cgroup, including
-file cache. CoreMark training took another 75.91 s for GRHSIM and 128.09 s
-for GSIM.
+CoreMark training for these earlier clean builds took 75.91 s for GRHSIM
+and 128.09 s for GSIM.
