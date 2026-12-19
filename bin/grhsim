@@ -129,9 +129,13 @@ example:
         parser.error(str(error))
     if not sources:
         parser.error("provide source files or a file list with -f or -F")
+    # Honor the same disabled SRAM read policy as the generated SV wrappers.
+    defines = {part.partition("=")[0] for opt in flags if opt.startswith(("-D", "+define+"))
+               for part in (opt[2:] if opt.startswith("-D") else opt[8:]).split("+")}
     return args.top_module, args.output, dict(
         sources=sources, tops=[args.top_module], slang_args=flags,
-        firrtl_options={"resource_roots": includes, "lower_threads": 4},
+        firrtl_options={"resource_roots": includes, "lower_threads": 4, "invalid_policy": "firtool",
+                        "randomize_disabled_reads": "RANDOMIZE_GARBAGE_ASSIGN" in defines},
     )
 
 
