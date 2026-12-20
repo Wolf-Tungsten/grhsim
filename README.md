@@ -383,6 +383,14 @@ DiffTest, reached `HIT GOOD TRAP` and reported identical CoreMark CRCs.
 
 ### Simulation performance with eight concurrent processes
 
+**Why eight processes?** During daily RTL development, several developers
+may run simulations at the same time on a shared machine. In batch
+regressions, a single team may run many independent tests in parallel.
+To model resource contention in both settings, we ran one single-threaded
+CoreMark simulation on each of the eight physical cores of the Ryzen 9
+7950X3D's 96 MiB L3 CCD. The reported per-process rates reflect eight
+simulations sharing the L3 cache and memory bandwidth.
+
 Choose a configuration based on how often you rebuild the simulator.
 
 - **Daily RTL iteration — large pages.** Use the baseline executable with
@@ -429,10 +437,9 @@ Large-page runs warmed the executable mappings before the timed interval.
 We checked file-backed huge-page coverage in every worker at 1, 5 and
 10 seconds. The CSV records coverage in KiB and warm-up time in nanoseconds.
 
-We pinned the eight workers to CPUs 0–7 on the 96 MiB L3 CCD of a Ryzen 9
-7950X3D, with their SMT siblings (16–23) offline. We ran one batch at a
-time, varying the order across two complete rounds of 25 configurations.
-All 50 batches passed without retries.
+We pinned the eight workers to CPUs 0–7 with their SMT siblings (16–23)
+offline. We ran one batch at a time, varying the order across two complete
+rounds of 25 configurations. All 50 batches passed without retries.
 
 ### Historical build time and peak memory
 
