@@ -6,8 +6,8 @@ mixed FIRRTL, SystemVerilog and Verilog designs into two-state C++20 models.
 [Install](#install) ·
 [Run the example](#run-a-mixed-language-example) ·
 [Build a model](#generate-a-model-for-your-design) ·
-[Record a waveform](#record-an-fst-waveform) ·
-[Inspect internal signals and coverage](#inspect-internal-signals-and-coverage) ·
+[Waveform guide](docs/waveform.md) ·
+[Coverage guide](docs/coverage.md) ·
 [Simulate XiangShan](#run-xiangshan-with-difftest) ·
 [XiangShan SystemVerilog](#xiangshan-systemverilog) ·
 [Compare CoreMark results](#xiangshan-coremark-results)
@@ -170,6 +170,9 @@ make -f run.mk -j4 MODEL=build/from-list
 
 ### Record an FST waveform
 
+See the [waveform guide](docs/waveform.md) for signal levels, instance
+filters, sampling windows and DiffTest examples.
+
 Generate with `--trace-fst` to make tracing available. The testbench
 chooses when to open the file and which evaluations to record. Save this
 short testbench as `trace.cpp` alongside `run.mk`.
@@ -210,6 +213,11 @@ defines the callback signatures.
 For whole-system checkpoints, use the [DiffTest commands](#save-and-resume-coremark).
 
 ### Inspect internal signals and coverage
+
+The [coverage guide](docs/coverage.md) walks through the accumulator's
+missing state, shows how to cover it and explains how to merge reports.
+The [waveform guide](docs/waveform.md#try-the-accumulator) shows the same
+run at each rising edge.
 
 Run `make example-debug` in the GRHSIM checkout. It simulates the mixed
 FIRRTL + SV accumulator, writes `build/debug/accumulator.fst`, exports
@@ -377,19 +385,15 @@ FIRRTL + SV and split SystemVerilog inputs with the XiangShan revision below.
 cd "$GRHSIM_HOME/.."
 git clone --branch dev-kmhv2sting-grhsim https://github.com/OpenXiangShan/XiangShan.git
 cd XiangShan
-git checkout ae01055866
+git checkout 35d0ba4934
 export NOOP_HOME="$PWD"
 make init
-git -C difftest fetch origin dev-kmhv2sting-grhsim
-git -C difftest checkout 6b0f59ac53c8582d63d4edf5e71c465e6ba079a6
 git submodule status difftest ready-to-run
 mill -i --version
 grhsim --fst-library
 ```
 
-Check for DiffTest `6b0f59ac53` and `ready-to-run` `05f8ea68`.
-The leading `+` for DiffTest is expected. The waveform and coverage
-adapter is one commit ahead of the version pinned by XiangShan.
+Check for DiffTest `55a2a2e319` and `ready-to-run` `05f8ea68`.
 Keep these revisions together so the emulator and NEMU agree on the
 checkpoint interface. Run the remaining commands from `$NOOP_HOME`.
 
