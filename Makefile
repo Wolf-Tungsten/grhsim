@@ -47,4 +47,11 @@ example-debug:
 		"$$($(GRHSIM_BIN) --fst-library)" -lz -o "$(DEBUG_DIR)/sim"
 	cd "$(DEBUG_DIR)" && ./sim
 	bin/grhsim-coverage --missing --expect-arc value=0,3 --expect-arc value=3,6 \
-		--expect-arc value=6,9 --lcov "$(DEBUG_DIR)/coverage.info" "$(DEBUG_DIR)/coverage.tsv"
+		--expect-arc value=6,9 --lcov "$(DEBUG_DIR)/coverage.info" \
+		--annotate "$(DEBUG_DIR)/annotated" --annotate-all --html "$(DEBUG_DIR)/html" "$(DEBUG_DIR)/coverage.dat"
+
+COVERAGE_TEST_DIR ?= build/coverage-tests
+.PHONY: test-coverage
+test-coverage:
+	@mkdir -p "$(COVERAGE_TEST_DIR)"
+	TMPDIR="$(abspath $(COVERAGE_TEST_DIR))" "$(PYTHON)" -I tests/coverage_report.py

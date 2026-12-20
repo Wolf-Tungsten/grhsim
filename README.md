@@ -221,9 +221,10 @@ run at each rising edge.
 
 Run `make example-debug` in the GRHSIM checkout. It simulates the mixed
 FIRRTL + SV accumulator, writes `build/debug/accumulator.fst`, exports
-`coverage.tsv` and `coverage.info` in the same directory, and prints
-unvisited states and transitions. See [example/debug.cpp](example/debug.cpp)
-for the complete testbench.
+`coverage.dat` and `coverage.info` in the same directory, and prints
+unvisited states and transitions. Open `build/debug/html/index.html`
+offline or read `build/debug/annotated/Adder_annotated.sv`. See
+[example/debug.cpp](example/debug.cpp) for the complete testbench.
 
 The normal model keeps its original storage layout, scheduler and
 `eval()` code. With debugging requested, GRHSIM reads the same inputs a
@@ -270,7 +271,7 @@ for (std::uint64_t t = 0; t < 6; ++t) {
     debug.dump_waveform(t);   // Reconstruct only at requested sample times.
 }
 debug.configure_waveform(false);
-debug.write_coverage("coverage.tsv");
+debug.write_coverage("coverage.dat");
 ```
 
 Use the [FST build flags](#record-an-fst-waveform) when tracing.
@@ -306,9 +307,17 @@ model for both operations. DiffTest handles these calls automatically.
 
 #### Read and merge coverage
 
+The simulator writes raw GRHSIM counters. Generate the
+[annotated listings and HTML report](docs/coverage.md#annotate-sv-and-generate-html)
+after the run, without recompiling. The example uses `--annotate-all`
+because its SV file has no misses.
+
 ```sh
+grhsim-coverage --annotate build/debug/annotated --annotate-all \
+    --html build/debug/html --expect-arc value=0,3 --expect-arc value=3,6 \
+    --expect-arc value=6,9 build/debug/coverage.dat
 grhsim-coverage --missing --expect-arc value=0,3 --expect-arc value=3,6 \
-    --expect-arc value=6,9 --lcov build/debug/coverage.info build/debug/coverage.tsv
+    --expect-arc value=6,9 --lcov build/debug/coverage.info build/debug/coverage.dat
 grhsim-coverage --merge combined.tsv --lcov combined.info run1.tsv run2.tsv
 ```
 
@@ -385,7 +394,7 @@ FIRRTL + SV and split SystemVerilog inputs with the XiangShan revision below.
 cd "$GRHSIM_HOME/.."
 git clone --branch dev-kmhv2sting-grhsim https://github.com/OpenXiangShan/XiangShan.git
 cd XiangShan
-git checkout 35d0ba4934
+git checkout 0f51e933b8
 export NOOP_HOME="$PWD"
 make init
 git submodule status difftest ready-to-run
@@ -393,7 +402,7 @@ mill -i --version
 grhsim --fst-library
 ```
 
-Check for DiffTest `55a2a2e319` and `ready-to-run` `05f8ea68`.
+Check for DiffTest `6ab4b4c803` and `ready-to-run` `05f8ea68`.
 Keep these revisions together so the emulator and NEMU agree on the
 checkpoint interface. Run the remaining commands from `$NOOP_HOME`.
 
@@ -481,10 +490,13 @@ entry=cpu.l_soc.core_with_l2.core.frontend.inner.instrUncache.entries_0
 make -j8 emu GRHSIM=1 WITH_CHISELDB=0 WITH_CONSTANTIN=0 EMU_TRACE=fst EMU_COVERAGE=1 \
     GRHSIM_COVERAGE_FLAGS="--coverage --coverage-module InstrMMIOEntry --fsm $entry.state=0,1,2,3" \
     GRHSIM_TRACE_FLAGS="--trace-match $entry.*"
-GRHSIM_COVERAGE_PATH="$PWD/build/coverage.tsv" ./build/emu -i "$image" --diff "$ref" \
+GRHSIM_COVERAGE_PATH="$PWD/build/coverage.dat" ./build/emu -i "$image" --diff "$ref" \
     -b 10000 -e 10003 --dump-wave-full --wave-path="$PWD/build/coremark.fst" --dump-coverage
-grhsim-coverage --missing build/coverage.tsv
+grhsim-coverage --annotate build/annotated --html build/coverage-html build/coverage.dat
 ```
+
+Open `build/coverage-html/index.html`. The HTML report shows the original
+FIRRTL or SV locations. Text listings are generated for SV and Verilog.
 
 For split SV, add `CHISEL_TARGET=systemverilog`, use
 `bosc_InstrMMIOEntry` and replace `inner.instrUncache` with

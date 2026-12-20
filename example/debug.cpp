@@ -17,5 +17,5 @@ int main() {
         assert(dut.total == 3 * (t < 3 ? 0 : (t - 1) / 2));
     }
     debug.configure_waveform(false);
-    debug.write_coverage("coverage.tsv");
+    debug.write_coverage("coverage.dat");
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Combine coverage from runs of the same generated GRHSIM model."""
+"""Summarize, annotate or render GRHSIM coverage (.dat or legacy .tsv)."""
 import argparse
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -63,25 +63,35 @@ def write_lcov(path, lines, branches):
             print("end_of_record", file=out)
 
 
-def summary(name, counts, missing):
-    hit = sum(value > 0 for value in counts.values())
+def summary(name, counts, missing, minimum=1):
+    hit = sum(value >= minimum for value in counts.values())
     percent = f"{100 * hit / len(counts):.2f}%" if counts else "n/a"
     print(f"{name:12} {hit}/{len(counts)}  {percent}")
     if missing:
         for key, value in sorted(counts.items()):
-            if not value:
+            if value < minimum:
                 print("  miss", *key)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reports", nargs="+", type=Path)
+    parser.add_argument("--annotate", type=Path, metavar="DIR",
+                        help="write line-aligned SV/Verilog listings for files with misses")
+    parser.add_argument("--annotate-all", action="store_true", help="also annotate fully covered files")
+    parser.add_argument("--annotate-min", type=int, default=1, metavar="N",
+                        help="minimum hits for covered lines and branch arms (default: 1)")
+    parser.add_argument("--html", type=Path, metavar="DIR", help="write an offline report at DIR/index.html")
     parser.add_argument("--merge", type=Path, help="write combined TSV")
     parser.add_argument("--lcov", type=Path, help="write line and branch records for LCOV")
     parser.add_argument("--missing", action="store_true", help="list uncovered points")
     parser.add_argument("--expect-arc", action="append", default=[], metavar="PATH=FROM,TO",
                         help="include a specific state change in the transition denominator (repeatable)")
     args = parser.parse_args()
+    if args.annotate_all and not args.annotate:
+        parser.error("--annotate-all requires --annotate DIR")
+    if args.annotate_min < 1:
+        parser.error("--annotate-min must be positive")
     paths = args.reports + [p for p in (args.merge, args.lcov) if p]
     for i, path in enumerate(paths):
         if any(path.resolve() == p.resolve() or (path.exists() and p.exists() and path.samefile(p))
@@ -95,7 +105,7 @@ def main():
             raise ValueError(f"{path} has different coverage sites or FSM states")
         counts.update(run)
     lines, branches, states, arcs = Counter(), Counter(), Counter(), Counter()
-    gaps = []
+    gaps, unexpected = [], {}
     for key, hits in counts.items():
         site, kind, source, arm, instance, start, end = key
         if kind.startswith("unavailable-"):
@@ -105,6 +115,7 @@ def main():
             if end == "-":
                 states[instance, int(start)] += hits
             elif end == "?":
+                unexpected[instance, int(start)] = hits
                 print(f"unexpected state {instance} {start} ({hits} hits)")
             else:
                 arcs[instance, int(start), int(end)] += hits
@@ -126,12 +137,16 @@ def main():
         if args.missing:
             for gap in gaps:
                 print(" ", *gap)
-    summary("lines", lines, args.missing)
-    summary("branches", branches, args.missing)
+    summary("lines", lines, args.missing, args.annotate_min)
+    summary("branches", branches, args.missing, args.annotate_min)
     summary("states", states, args.missing)
     if targets:
         summary("target arcs", targets, args.missing)
     print(f"observed {len(arcs)} distinct state changes")
+    if args.annotate or args.html:
+        sys.dont_write_bytecode = True
+        from grhsim_report import render
+        render(args, counts, lines, states, arcs, targets, unexpected, gaps)
     if args.merge:
         with args.merge.open("w", encoding="utf-8") as out:
             print(HEADER, file=out)

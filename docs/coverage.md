@@ -17,7 +17,7 @@ SystemVerilog example.
 cd "$GRHSIM_HOME"
 make example-debug
 grhsim-coverage --missing --expect-arc value=0,3 --expect-arc value=3,6 \
-    --expect-arc value=6,9 build/debug/coverage.tsv
+    --expect-arc value=6,9 build/debug/coverage.dat
 ```
 
 ```text
@@ -77,7 +77,7 @@ int main() {
         dut.data = 3;
         debug.eval();
     }
-    debug.write_coverage("build/cov/run.tsv");
+    debug.write_coverage("build/cov/run.dat");
     return dut.total == 9 ? 0 : 1;
 }
 ```
@@ -88,7 +88,7 @@ out of the one requested transition.
 
 ```sh
 make -f run.mk -j4 MODEL=build/cov TB=cov.cpp
-grhsim-coverage --missing --expect-arc value=6,9 build/cov/run.tsv
+grhsim-coverage --missing --expect-arc value=6,9 build/cov/run.dat
 ```
 
 - Collection starts enabled in the standalone observer. Call `debug.eval()`
@@ -124,6 +124,45 @@ for the legal changes you list with repeated `--expect-arc PATH=FROM,TO`.
 Both endpoints must be distinct declared states. The state list alone
 does not specify which transitions are legal.
 
+## Annotate SV and generate HTML
+
+The simulator only writes counters. A GRHSIM `.dat` uses the same
+tab-separated records as earlier GRHSIM `.tsv` files. Both extensions
+work with `grhsim-coverage`. Verilator uses a different data format.
+Keep the input RTL at the recorded paths and on the revision that
+generated the model. The tool reads the source when building the report.
+
+```sh
+grhsim-coverage --annotate build/debug/annotated --annotate-all \
+    --html build/debug/html --expect-arc value=0,3 --expect-arc value=3,6 \
+    --expect-arc value=6,9 build/debug/coverage.dat
+```
+
+Open `build/debug/html/index.html` locally. Keep the HTML directory
+together when sharing it. No server or external assets are required.
+The report contains RTL text and file paths. Share it only with readers
+who have access to that design.
+
+| Option | Output |
+| --- | --- |
+| `--annotate DIR` | Line-aligned `*_annotated.sv` or `*_annotated.v` listings for files with missed or unavailable points. Also supports SV and Verilog headers |
+| `--annotate-all` | Include fully covered files in the listings. Use with `--annotate` |
+| `--annotate-min N` | Require at least N hits for a covered line or branch arm. Defaults to 1. Raw counts and FSM targets stay unchanged |
+| `--html DIR` | Index, source pages for all measured files, state visits, observed and requested transitions, and unavailable points |
+
+Use a separate output directory per report. Text listings are for
+inspection only. They preserve source line numbers. A blank margin
+means no line counter, a number gives the hit count, and a `%` prefix
+marks a count below the threshold. Branch details follow the source
+on the same line. The HTML index links to missed lines and arms.
+Files larger than 8 MiB show only measured locations in HTML, with
+their original line numbers.
+
+Branch shares divide each arm's count by the total for that condition
+at the same file, line, column and instance. If no arm ran, the share
+is `n/a`. Merging runs adds counts before computing the share. Use
+`--expect-arc` to include legal but unobserved transitions.
+
 ## Read and merge reports
 
 Give each run a separate output path. Use reports from the same generated
@@ -131,8 +170,8 @@ model. The reader checks site labels and declared states before adding
 counts. For example, combine two tests and export LCOV in one pass.
 
 ```sh
-grhsim-coverage --merge combined.tsv --lcov combined.info run1.tsv run2.tsv
-grhsim-coverage --missing combined.tsv
+grhsim-coverage --merge combined.dat --lcov combined.info --html combined-html run1.dat run2.dat
+grhsim-coverage --missing combined.dat
 ```
 
 LCOV contains line and branch records. Keep the TSV for instance names,
@@ -165,14 +204,26 @@ waveform support off.
 entry=cpu.l_soc.core_with_l2.core.frontend.inner.instrUncache.entries_0
 make -j8 emu GRHSIM=1 WITH_CHISELDB=0 WITH_CONSTANTIN=0 EMU_TRACE=0 EMU_COVERAGE=1 \
     GRHSIM_COVERAGE_FLAGS="--coverage --coverage-module InstrMMIOEntry --fsm $entry.state=0,1,2,3"
-GRHSIM_COVERAGE_PATH="$PWD/build/entry.tsv" ./build/emu \
+GRHSIM_COVERAGE_PATH="$PWD/build/entry.dat" ./build/emu \
     -i "$image" --diff "$ref" -b 0 -e 0 --dump-coverage
-grhsim-coverage --missing build/entry.tsv
+grhsim-coverage --annotate build/annotated --html build/entry-html build/entry.dat
 ```
 
 `EMU_COVERAGE=1` builds support. DiffTest collects across the run only
 when given `--dump-coverage`. The waveform window does not limit coverage.
-Omit `GRHSIM_COVERAGE_PATH` for a per-process filename. For split SV,
+In the pinned DiffTest revision, omitting
+`GRHSIM_COVERAGE_PATH` writes `$NOOP_HOME/build/<timestamp>-<pid>.grhsim.coverage.dat`.
+From the corresponding XiangShan checkout, `make coverage GRHSIM=1`
+combines these files and writes `build/grhsim-coverage/index.html` and
+`build/grhsim-coverage/annotated/`. Keep only runs of the same model in
+that selection. For a particular run, specify the file explicitly.
+
+```sh
+make coverage GRHSIM=1 COVERAGE_DATA="$PWD/build/entry.dat" \
+    COVERAGE_DIR="$PWD/build/entry-report" GRHSIM_REPORT_FLAGS=--annotate-all
+```
+
+For split SV,
 add `CHISEL_TARGET=systemverilog`, use `bosc_InstrMMIOEntry` and replace
 `inner.instrUncache` with `inner_instrUncache`. To collect both kinds of
 output, see the [combined example](../README.md#measure-a-xiangshan-module).
