@@ -248,7 +248,7 @@ FIRRTL + SV and split SystemVerilog inputs with the XiangShan revision below.
 cd "$GRHSIM_HOME/.."
 git clone --branch dev-kmhv2sting-grhsim https://github.com/OpenXiangShan/XiangShan.git
 cd XiangShan
-git checkout 696ed64e66
+git checkout ae01055866
 export NOOP_HOME="$PWD"
 make init
 git submodule status difftest ready-to-run
@@ -256,7 +256,7 @@ mill -i --version
 grhsim --fst-library
 ```
 
-Check for DiffTest `9d4b0008bb` and `ready-to-run` `05f8ea68`.
+Check for DiffTest `c1fa87798d` and `ready-to-run` `05f8ea68`.
 Keep these revisions together so the emulator and NEMU agree on the
 checkpoint interface. Run the remaining commands from `$NOOP_HOME`.
 
@@ -424,7 +424,7 @@ Multiply by eight for aggregate throughput. The [raw results](benchmarks/coremar
 also give each worker's own rate and their arithmetic mean (`mean_worker_khz`).
 
 We used the existing XiangShan `684c8f07ad` DefaultConfig inputs, the DiffTest
-host at `9d4b0008bb` with idle SimJTAG signals driven low and the GRHSIM
+host at `c1fa87798d` with idle SimJTAG signals driven low and the GRHSIM
 startup clock fix, DRAMsim3 `1d2a9bf` with `XiangShan.ini`, and the two-iteration
 CoreMark image and NEMU reference from ready-to-run `05f8ea68`. Commit
 tracing was disabled during timing. Waveform capture and snapshots stayed idle.
