@@ -370,7 +370,7 @@ export PATH="$GRHSIM_HOME/build/tools:$PATH"
 ### 2. Check out XiangShan and its matching submodules
 
 Use a fresh directory to avoid reusing RTL or object files from another
-simulator. This release pins Wolvrix `a341d4345d` and supports both mixed
+simulator. This release pins Wolvrix `d0c80b49b9` and supports both mixed
 FIRRTL + SV and split SystemVerilog inputs with the XiangShan revision below.
 
 ```sh
@@ -380,12 +380,16 @@ cd XiangShan
 git checkout ae01055866
 export NOOP_HOME="$PWD"
 make init
+git -C difftest fetch origin dev-kmhv2sting-grhsim
+git -C difftest checkout 6b0f59ac53c8582d63d4edf5e71c465e6ba079a6
 git submodule status difftest ready-to-run
 mill -i --version
 grhsim --fst-library
 ```
 
-Check for DiffTest `c1fa87798d` and `ready-to-run` `05f8ea68`.
+Check for DiffTest `6b0f59ac53` and `ready-to-run` `05f8ea68`.
+The leading `+` for DiffTest is expected. The waveform and coverage
+adapter is one commit ahead of the version pinned by XiangShan.
 Keep these revisions together so the emulator and NEMU agree on the
 checkpoint interface. Run the remaining commands from `$NOOP_HOME`.
 
@@ -555,12 +559,12 @@ Choose a configuration based on how often you rebuild the simulator.
 
 - **Daily RTL iteration — large pages.** Use the baseline executable with
   large pages enabled. This avoids profile collection and a second build
-  after each RTL change. On CoreMark, GRHSIM reached **1.88×** GSIM's
+  after each RTL change. On CoreMark, GRHSIM reached **1.89×** GSIM's
   rate with FIRRTL + SV and **4.05×** Verilator 5.054's rate on the same SV input.
 - **Batch regression — PGO + large pages + BOLT.** When many tests share
   one executable, you can spread the cost of PGO training, recompilation,
   branch profiling and BOLT optimization across the suite. On CoreMark,
-  GRHSIM reached **1.56×** GSIM's rate with FIRRTL + SV and **2.12×**
+  GRHSIM reached **1.55×** GSIM's rate with FIRRTL + SV and **2.12×**
   Verilator 5.054's rate on the same SV input.
 
 Speedups use unrounded rates from the same column.
@@ -570,8 +574,8 @@ regression workloads may differ.
 
 | Simulator (input) | Baseline | **Large pages** | PGO | PGO + large pages | **PGO + large pages + BOLT** |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| GRHSIM (FIRRTL + SV) | 5.670 | **5.845** | 7.870 | 8.173 | **8.315** |
-| GRHSIM (SV) | 4.576 | **4.717** | 5.855 | 6.060 | **6.129** |
+| GRHSIM (FIRRTL + SV) | 5.655 | **5.851** | 7.804 | 8.097 | **8.249** |
+| GRHSIM (SV) | 4.571 | **4.715** | 5.848 | 6.054 | **6.144** |
 | GSIM (FIRRTL) | 2.974 | **3.102** | 5.041 | 5.259 | **5.337** |
 | Verilator 5.026 (SV) | 0.992 | **1.008** | 2.216 | 2.274 | **2.567** |
 | Verilator 5.054 (SV) | 1.145 | **1.163** | 2.691 | 2.751 | **2.895** |
@@ -583,11 +587,13 @@ guest cycles by this time and by eight, then averaged the two batch rates.
 Multiply by eight for aggregate throughput. The [raw results](benchmarks/coremark.csv)
 also give each worker's own rate and their arithmetic mean (`mean_worker_khz`).
 
-We used the existing XiangShan `684c8f07ad` DefaultConfig inputs, the DiffTest
-host at `c1fa87798d` with idle SimJTAG signals driven low and the GRHSIM
-startup clock fix, DRAMsim3 `1d2a9bf` with `XiangShan.ini`, and the two-iteration
-CoreMark image and NEMU reference from ready-to-run `05f8ea68`. Commit
-tracing was disabled during timing. Waveform capture and snapshots stayed idle.
+We used XiangShan `684c8f07ad` DefaultConfig inputs, DRAMsim3 `1d2a9bf`
+with `XiangShan.ini`, and the two-iteration CoreMark image and NEMU
+reference from ready-to-run `05f8ea68`. We remeasured both GRHSIM rows
+with Wolvrix `d0c80b49b9` and DiffTest `6b0f59ac53`. The GSIM and
+Verilator rows retain the earlier measurements with DiffTest `c1fa87798d`.
+GRHSIM included the default FST observer with coverage disabled. No run
+captured waveforms, snapshots or commit traces during timing.
 
 We built and validated all 15 executables with Clang 22.1.2 and LLVM tools
 before timing. Each row used its own CoreMark PGO profile. Baseline and
@@ -598,8 +604,8 @@ We checked file-backed huge-page coverage in every worker at 1, 5 and
 10 seconds. The CSV records coverage in KiB and warm-up time in nanoseconds.
 
 We pinned the eight workers to CPUs 0–7 with their SMT siblings (16–23)
-offline. We ran one batch at a time, varying the order across two complete
-rounds of 25 configurations. All 50 batches passed without retries.
+offline. We ran one batch at a time. The GRHSIM rerun kept the relative
+order of its ten configurations in each of the two original rounds.
 
 ### Historical build time and peak memory
 
