@@ -241,9 +241,8 @@ export PATH="$GRHSIM_HOME/build/tools:$PATH"
 ### 2. Check out XiangShan and its matching submodules
 
 Use a fresh directory to avoid reusing RTL or object files from another
-simulator. GRHSIM `f25236971e` pins Wolvrix `1614f78e46` and supports
-both mixed FIRRTL + SV and split SystemVerilog inputs with the XiangShan
-revision below.
+simulator. This release pins Wolvrix `a341d4345d` and supports both mixed
+FIRRTL + SV and split SystemVerilog inputs with the XiangShan revision below.
 
 ```sh
 cd "$GRHSIM_HOME/.."
@@ -355,14 +354,17 @@ Multithreaded simulation is in development.
 
 ### Functional comparison
 
-**GRHSIM matched Verilator exactly with both input formats.**
+**Both GRHSIM inputs matched Verilator 5.026 and 5.054 on this workload.**
 In the **FIRRTL + SV** build, the main XiangShan design is in FIRRTL and
 the surrounding modules are in SystemVerilog and Verilog. The
 **SystemVerilog** build uses XiangShan's split RTL directly.
 
-In separate runs with commit tracing enabled, all 493,499 DiffTest records
-from each GRHSIM build matched Verilator byte for byte, with and without
-LLVM PGO.
+Separate trace runs covered the baseline, PGO and PGO + BOLT binaries
+for each simulator and input. Across the 12 GRHSIM and Verilator binaries,
+all 493,499 DiffTest commit records matched byte for byte. We also checked
+all 27,159 RTL counter reports, the three timer reads (18, 157 and 2,672)
+and the DRAMsim3 reports. Random initialization was disabled. GRHSIM did
+not import initial values from Verilator.
 
 **GSIM diverged on the first timer read.** GSIM `4ffac766` omitted XiangShan's
 RTC clock divider (÷100). The first `mtime` read returned 2,082 in GSIM
@@ -370,56 +372,56 @@ and 18 in both GRHSIM and Verilator.
 
 | Simulator | Commit trace vs. Verilator | Commit records | Instructions | Guest cycles | Guest time (ms) |
 | --- | --- | ---: | ---: | ---: | ---: |
-| Verilator (SystemVerilog) | Reference | 493,499 | 663,692 | 302,645 | 2,515 |
+| Verilator 5.026 (SV) | Reference | 493,499 | 663,692 | 302,645 | 2,515 |
+| Verilator 5.054 (SV) | **Exact match** | 493,499 | 663,692 | 302,645 | 2,515 |
 | GRHSIM (SystemVerilog) | **Exact match** | 493,499 | 663,692 | 302,645 | 2,515 |
 | GRHSIM (FIRRTL + SV) | **Exact match** | 493,499 | 663,692 | 302,645 | 2,515 |
 | GSIM (FIRRTL) | **Mismatch** | 493,554 | 663,764 | 302,785 | 251,417 |
 
-All four configurations used the same single-core Kunminghu V2, passed NEMU
+All five configurations used the same single-core Kunminghu V2, passed NEMU
 DiffTest, reached `HIT GOOD TRAP` and reported identical CoreMark CRCs.
 
 ### Simulation performance with eight concurrent processes
 
-Without LLVM PGO, GRHSIM ran at **3.998×** Verilator's per-process rate
-on the same [SystemVerilog](#xiangshan-systemverilog) input. Relative to
-GSIM, GRHSIM's per-process rate was **1.821×** with FIRRTL + SV and
-**1.513×** with SystemVerilog.
+| Simulator (input) | Baseline | Large pages | PGO | PGO + large pages | PGO + large pages + BOLT |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| GRHSIM (FIRRTL + SV) | 5.670 | 5.845 | 7.870 | 8.173 | 8.315 |
+| GRHSIM (SV) | 4.576 | 4.717 | 5.855 | 6.060 | 6.129 |
+| GSIM (FIRRTL) | 2.974 | 3.102 | 5.041 | 5.259 | 5.337 |
+| Verilator 5.026 (SV) | 0.992 | 1.008 | 2.216 | 2.274 | 2.567 |
+| Verilator 5.054 (SV) | 1.145 | 1.163 | 2.691 | 2.751 | 2.895 |
 
-| Simulator | Input | LLVM PGO | Per process (kHz) | Aggregate (kHz) | Batch wall time (s) |
-| --- | --- | --- | ---: | ---: | ---: |
-| GRHSIM | FIRRTL + SV | Off | **5.411** | **43.096** | 56.18 |
-| GRHSIM | SystemVerilog | Off | **4.497** | **35.808** | 67.62 |
-| GSIM | FIRRTL | Off | 2.971 | 23.477 | 103.18 |
-| Verilator | SystemVerilog | Off | 1.125 | 8.951 | 270.49 |
-| GRHSIM | FIRRTL + SV | On | **7.371** | **57.282** | 42.27 |
-| GRHSIM | SystemVerilog | On | **5.663** | **44.291** | 54.66 |
-| GSIM | FIRRTL | On | 4.912 | 38.938 | 62.21 |
-| Verilator | SystemVerilog | On | 2.556 | 20.328 | 119.10 |
+Each cell gives the **mean per-process throughput in kHz** for two batches
+of eight concurrent, single-threaded processes. Each batch used the time
+from the first worker's start to the last worker's finish. We divided total
+guest cycles by this time and by eight, then averaged the two batch rates.
+Multiply by eight for aggregate throughput. The [raw results](benchmarks/coremark.csv)
+also give each worker's own rate and their arithmetic mean (`mean_worker_khz`).
 
-**GRHSIM speedup in aggregate throughput across all eight processes**
+We used the existing XiangShan `684c8f07ad` DefaultConfig inputs, the DiffTest
+host at `9d4b0008bb` with idle SimJTAG signals driven low and the GRHSIM
+startup clock fix, DRAMsim3 `1d2a9bf` with `XiangShan.ini`, and the two-iteration
+CoreMark image and NEMU reference from ready-to-run `05f8ea68`. Commit
+tracing was disabled during timing. Waveform capture and snapshots stayed idle.
 
-| GRHSIM input | Baseline | Without PGO | With PGO |
-| --- | --- | ---: | ---: |
-| SystemVerilog | Verilator (SystemVerilog) | **4.000×** | **2.179×** |
-| FIRRTL + SV | GSIM (FIRRTL) | **1.836×** | **1.471×** |
-| SystemVerilog | GSIM (FIRRTL) | **1.525×** | **1.137×** |
+We built and validated all 15 executables with Clang 22.1.2 and LLVM tools
+before timing. Each row used its own CoreMark PGO profile. Baseline and
+large-page runs shared one binary. PGO and PGO with large pages shared a
+second. BOLT reordered the PGO binary using a separate branch profile.
+Large-page runs warmed the executable mappings before the timed interval.
+We checked file-backed huge-page coverage in every worker at 1, 5 and
+10 seconds. The CSV records coverage in KiB and warm-up time in nanoseconds.
 
-Each batch ran eight independent single-threaded processes, one per
-physical core on the 96 MiB V-Cache CCD of a Ryzen 9 7950X3D. Each process
-ran the full two-iteration CoreMark image with NEMU and DRAMsim3. Each
-PGO build used its own CoreMark profile. Commit tracing was off throughout
-timing. GRHSIM's waveform and snapshot support stayed idle.
+We pinned the eight workers to CPUs 0–7 on the 96 MiB L3 CCD of a Ryzen 9
+7950X3D, with their SMT siblings (16–23) offline. We ran one batch at a
+time, varying the order across two complete rounds of 25 configurations.
+All 50 batches passed without retries.
 
-For each PGO setting, we interleaved three batches per GRHSIM input with
-seven GSIM batches, then ran three Verilator batches on the same cores.
-The rates and times are medians across batches. Within a batch, the per-process
-rate is the median of the eight workers' rates. Aggregate throughput uses
-the total guest cycles divided by host wall time from the first start to
-the last finish. Speedups use unrounded rates.
+### Historical build time and peak memory
 
-### Build time and peak memory
-
-Each cell reports one measurement on the same host. Generation starts
+These earlier measurements used different simulator revisions and build
+settings from the performance matrix above. Each cell reports one
+measurement on the same host. Generation starts
 from existing RTL. Clean `emu` builds used Clang 22.1.2 with `-j28` and
 include DiffTest and linking. Peak memory covers the entire stage's
 cgroup, including file cache. Training time is listed separately.
