@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""Combine coverage from runs of the same generated GRHSIM model."""
+import argparse
+from collections import Counter, defaultdict
+from pathlib import Path
+import sys
+
+
+HEADER = "site\tkind\tsource\tarm\tinstance\tfrom\tto\thits"
+
+
+def read_report(path):
+    counts = Counter()
+    labels = {}
+    with path.open(encoding="utf-8") as stream:
+        if stream.readline().rstrip("\n") != HEADER:
+            raise ValueError(f"{path} has no GRHSIM coverage header")
+        for number, row in enumerate(stream, 2):
+            fields = row.rstrip("\n").split("\t")
+            if len(fields) != 8:
+                raise ValueError(f"{path}:{number} invalid coverage record")
+            site, kind, source, arm, instance, start, end, hits = fields
+            key = tuple(fields[:-1])
+            valid = (site.isdecimal() and hits.isdecimal() and key not in counts
+                     and labels.setdefault(site, key[1:5]) == key[1:5])
+            if kind in ("unavailable-line", "unavailable-branch", "unavailable-fsm"):
+                valid &= bool(start) and end == "-" and hits == "0"
+            elif kind == "fsm":
+                valid &= start.isdecimal() and (end in ("-", "?") or end.isdecimal())
+            else:
+                parts = source.rsplit(":", 2)
+                valid &= (kind in ("line", "branch") and start == end == "-" and len(parts) == 3
+                          and parts[1].isdecimal() and parts[2].isdecimal())
+            if not valid:
+                raise ValueError(f"{path}:{number} invalid or duplicate coverage record")
+            counts[key] = int(hits)
+    if not counts:
+        raise ValueError(f"{path} contains no coverage points")
+    states = {key[:-1] for key in counts if key[1] == "fsm" and key[-1] in ("-", "?")}
+    for key in counts:
+        if key[1] != "fsm" or key[-1] in ("-", "?"):
+            continue
+        if key[:-1] not in states or (*key[:5], key[-1]) not in states or key[-2] == key[-1]:
+            raise ValueError(f"{path} has an invalid state change at {key[4]}")
+    return counts
+
+
+def domain(counts):
+    return {key for key in counts if key[-1] == "-"}
+
+
+def write_lcov(path, lines, branches):
+    records = defaultdict(list)
+    for (src, line), hits in sorted(lines.items()):
+        records[src].append(f"DA:{line},{hits}")
+    for (src, line, site, _), hits in sorted(branches.items()):
+        records[src].append(f"BRDA:{line},{site},0,{hits}")
+    with path.open("w", encoding="utf-8") as out:
+        for file in sorted(records):
+            print(f"SF:{file}", file=out)
+            for record in records[file]:
+                print(record, file=out)
+            print("end_of_record", file=out)
+
+
+def summary(name, counts, missing):
+    hit = sum(value > 0 for value in counts.values())
+    percent = f"{100 * hit / len(counts):.2f}%" if counts else "n/a"
+    print(f"{name:12} {hit}/{len(counts)}  {percent}")
+    if missing:
+        for key, value in sorted(counts.items()):
+            if not value:
+                print("  miss", *key)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("reports", nargs="+", type=Path)
+    parser.add_argument("--merge", type=Path, help="write combined TSV")
+    parser.add_argument("--lcov", type=Path, help="write line and branch records for LCOV")
+    parser.add_argument("--missing", action="store_true", help="list uncovered points")
+    parser.add_argument("--expect-arc", action="append", default=[], metavar="PATH=FROM,TO",
+                        help="include a specific state change in the transition denominator (repeatable)")
+    args = parser.parse_args()
+    paths = args.reports + [p for p in (args.merge, args.lcov) if p]
+    for i, path in enumerate(paths):
+        if any(path.resolve() == p.resolve() or (path.exists() and p.exists() and path.samefile(p))
+               for p in paths[:i]):
+            parser.error(f"duplicate input or conflicting output {path}")
+    counts = read_report(args.reports[0])
+    expected = domain(counts)
+    for path in args.reports[1:]:
+        run = read_report(path)
+        if domain(run) != expected:
+            raise ValueError(f"{path} has different coverage sites or FSM states")
+        counts.update(run)
+    lines, branches, states, arcs = Counter(), Counter(), Counter(), Counter()
+    gaps = []
+    for key, hits in counts.items():
+        site, kind, source, arm, instance, start, end = key
+        if kind.startswith("unavailable-"):
+            gaps.append((kind, source, arm, instance, start))
+            continue
+        if kind == "fsm":
+            if end == "-":
+                states[instance, int(start)] += hits
+            elif end == "?":
+                print(f"unexpected state {instance} {start} ({hits} hits)")
+            else:
+                arcs[instance, int(start), int(end)] += hits
+            continue
+        file, line, column = source.rsplit(":", 2)
+        if kind == "line":
+            lines[file, int(line)] += hits
+        else:
+            branches[file, int(line), int(site), f"{column} {instance} {arm}"] += hits
+    targets = {}
+    for spec in args.expect_arc:
+        path, _, pair = spec.partition("=")
+        a, b = map(int, pair.split(","))
+        if (path, a) not in states or (path, b) not in states or a == b:
+            parser.error(f"expected two different declared states for {spec}")
+        targets[path, a, b] = arcs[path, a, b]
+    if gaps:
+        print(f"incomplete coverage: {len(gaps)} unavailable points excluded from percentages")
+        if args.missing:
+            for gap in gaps:
+                print(" ", *gap)
+    summary("lines", lines, args.missing)
+    summary("branches", branches, args.missing)
+    summary("states", states, args.missing)
+    if targets:
+        summary("target arcs", targets, args.missing)
+    print(f"observed {len(arcs)} distinct state changes")
+    if args.merge:
+        with args.merge.open("w", encoding="utf-8") as out:
+            print(HEADER, file=out)
+            for key, hits in sorted(counts.items(), key=lambda item: (int(item[0][0]), item[0])):
+                print(*key, hits, sep="\t", file=out)
+    if args.lcov:
+        write_lcov(args.lcov, lines, branches)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError) as error:
+        sys.exit(f"grhsim-coverage: {error}")

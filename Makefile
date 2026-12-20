@@ -35,3 +35,16 @@ example:
 	$(CXX) -std=c++20 -I"$(EXAMPLE_DIR)" example/tb.cpp \
 		"$(EXAMPLE_DIR)/libgrhsim_Accumulator.a" -o "$(EXAMPLE_DIR)/sim"
 	"$(EXAMPLE_DIR)/sim"
+
+GRHSIM_BIN ?= $(CURDIR)/bin/grhsim
+DEBUG_DIR ?= build/debug
+.PHONY: example-debug
+example-debug:
+	$(GRHSIM_BIN) --top-module Accumulator --Mdir "$(DEBUG_DIR)" --trace-match 'adder.*' \
+		--coverage --fsm value=0,3,6,9 example/Accumulator.fir example/Adder.sv
+	$(MAKE) -C "$(DEBUG_DIR)" CPPFLAGS="-I$$($(GRHSIM_BIN) --fst-include)"
+	$(CXX) -std=c++20 -I"$(DEBUG_DIR)" example/debug.cpp "$(DEBUG_DIR)/libgrhsim_Accumulator.a" \
+		"$$($(GRHSIM_BIN) --fst-library)" -lz -o "$(DEBUG_DIR)/sim"
+	cd "$(DEBUG_DIR)" && ./sim
+	bin/grhsim-coverage --missing --expect-arc value=0,3 --expect-arc value=3,6 \
+		--expect-arc value=6,9 --lcov "$(DEBUG_DIR)/coverage.info" "$(DEBUG_DIR)/coverage.tsv"

@@ -82,7 +82,8 @@ def parse_args():
 
     parser = argparse.ArgumentParser(
         prog="grhsim", allow_abbrev=False, description=__doc__,
-        usage="%(prog)s [--cc] [--trace-fst] [--snapshot] --top-module TOP [--Mdir DIR] [input options] FILE ...",
+        usage="%(prog)s [--cc] [--trace-fst | --trace-all | --trace-match GLOB] [--coverage] "
+              "[--snapshot] --top-module TOP [--Mdir DIR] [input options] FILE ...",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""inputs:
   FILE              .fir, .firrtl, .sv or .v, in any combination
@@ -97,6 +98,20 @@ example:
     parser.add_argument("--version", action="version", version=f"grhsim (Wolvrix {version('wolvrix')})")
     parser.add_argument("--cc", action="store_true", help="emit C++ and a Makefile (default)")
     parser.add_argument("--trace-fst", action="store_true", help="emit on-demand FST waveform support")
+    parser.add_argument("--trace-level", choices=("state-only", "default", "all"),
+                        help="FST signal selection (default hides underscore-prefixed nets and scopes)")
+    parser.add_argument("--trace-all", action="store_true", help="include named internal nets in FST")
+    parser.add_argument("--trace-match", action="append", default=[], metavar="GLOB",
+                        help="trace matching internal net paths in addition to ports and state (repeatable)")
+    parser.add_argument("--debug-history", action="store_true",
+                        help="reconstruct discarded deterministic registers by stepping Debug from reset")
+    parser.add_argument("--coverage", action="store_true", help="reconstruct line, branch and FSM coverage")
+    for kind in ("line", "branch", "fsm"):
+        parser.add_argument("--coverage-" + kind, action="store_true", help=f"reconstruct {kind} coverage")
+    parser.add_argument("--coverage-module", action="append", default=[], metavar="GLOB",
+                        help="limit automatic discovery to matching module names (repeatable)")
+    parser.add_argument("--fsm", action="append", default=[], metavar="PATH=STATES",
+                        help="track a register and its expected integer states, e.g. --fsm phase=0,1,2")
     parser.add_argument("--snapshot", action="store_true", help="emit model save and restore methods")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--top-module", metavar="TOP", help="top-level module")
@@ -105,8 +120,49 @@ example:
     parser.add_argument("--Mdir", dest="output", type=Path, default=Path("obj_dir"), metavar="DIR",
                         help="model output directory (default: obj_dir)")
     args, inputs = parser.parse_known_args()
+    kinds = [kind for kind in ("line", "branch", "fsm")
+             if args.coverage or getattr(args, "coverage_" + kind) or (kind == "fsm" and args.fsm)]
+    for key in ("NETS", "HIDE_UNDERSCORE", "COVERAGE", "FSMS", "COVERAGE_MODULES", "BINDINGS", "DEEP_TRACE", "HISTORY"):
+        os.environ.pop("WOLVRIX_GRHSIM_" + key, None)
+    if args.trace_level:
+        if args.trace_all and args.trace_level != "all":
+            parser.error("--trace-all conflicts with --trace-level")
+        if args.trace_level == "state-only" and args.trace_match:
+            parser.error("--trace-match requires default or all")
+        args.trace_fst = True
+        args.trace_all = args.trace_level != "state-only" and not args.trace_match
+        if args.trace_level == "default":
+            os.environ["WOLVRIX_GRHSIM_HIDE_UNDERSCORE"] = "1"
+    if args.debug_history:
+        if not (kinds or args.trace_match or args.trace_all):
+            parser.error("--debug-history requires deep tracing or coverage")
+        os.environ["WOLVRIX_GRHSIM_HISTORY"] = "1"
+    if args.coverage_module:
+        if not kinds or any(not p or "\n" in p for p in args.coverage_module):
+            parser.error("--coverage-module requires coverage and a nonempty module pattern")
+        os.environ["WOLVRIX_GRHSIM_COVERAGE_MODULES"] = "\n".join(args.coverage_module)
+    if args.trace_all and args.trace_match:
+        parser.error("choose either --trace-all or --trace-match")
+    if args.trace_all or args.trace_match:
+        if any(not pattern or "\n" in pattern for pattern in args.trace_match):
+            parser.error("empty or multiline trace pattern")
+        os.environ["WOLVRIX_GRHSIM_NETS"] = "\n".join(args.trace_match or ["*"])
+        args.trace_fst = True
+    if kinds:
+        os.environ["WOLVRIX_GRHSIM_COVERAGE"] = ",".join(kinds)
+    if args.fsm:
+        specs = {}
+        for spec in args.fsm:
+            path, _, states = spec.partition("=")
+            if not path or path in specs or re.search(r"[\t\n\r]", path) or not re.fullmatch(r"[0-9]+(,[0-9]+)*", states):
+                parser.error("expected a unique --fsm PATH=0,1,...")
+            values = [int(state) for state in states.split(",")]
+            if max(values) >= 2**64 or len(set(values)) != len(values):
+                parser.error("expected distinct unsigned 64-bit FSM states")
+            specs[path] = ",".join(map(str, values))
+        os.environ["WOLVRIX_GRHSIM_FSMS"] = "\n".join(f"{k}={v}" for k, v in specs.items())
     if args.fst_include or args.fst_library:
-        if inputs or args.cc or args.trace_fst or args.snapshot:
+        if inputs or args.cc or args.trace_fst or args.snapshot or kinds:
             parser.error("use --fst-include or --fst-library alone")
         root = Path(__file__).resolve().parents[1]
         path = root / ("wolvrix/external/libfst/src/fstapi.h" if args.fst_include
@@ -139,7 +195,7 @@ example:
     )
 
 
-def generate(session, top, request, output):
+def generate(session, top, request, output, reconstruct=None):
     design = "design.main"
     print(f"grhsim: reading {len(request['sources'])} source(s) for {top}", flush=True)
     session.read_sources(**request, out_design=design)
@@ -160,6 +216,9 @@ def generate(session, top, request, output):
     common = [f"-top={top}", threads]
     for step in ("two-state", "import", "normalize"):
         run("grhsim-simplify-" + step, *common)
+    if reconstruct:
+        run("grhsim-emit", *common, f"-reconstruct={reconstruct}", f"-output={output}")
+        return
 
     # Bound cross-pass convergence on long pipelines.
     def fold():
@@ -195,7 +254,7 @@ def generate(session, top, request, output):
 
 
 def previous_sources(output, top):
-    """Only prune numbered translation units recorded by a prior emission."""
+    """Only prune generated translation units recorded by a prior emission."""
     path = output / "manifest.json"
     makefile = output / "Makefile"
     if not path.exists() and not makefile.exists():
@@ -207,7 +266,7 @@ def previous_sources(output, top):
         if (generated and isinstance(manifest, dict) and manifest.get("schema") == "grhsim-emit-model-v1"
                 and manifest.get("header") == f"grhsim_{top}.hpp" and isinstance(manifest.get("sources"), list)):
             return {name for name in manifest["sources"]
-                    if isinstance(name, str) and re.fullmatch(rf"grhsim_{top}_(tu|tables)[0-9]+\.cpp", name)}
+                    if isinstance(name, str) and re.fullmatch(rf"grhsim_{top}_((tu|tables)[0-9]+|debug[0-9]*)\.cpp", name)}
     raise ValueError(f"use a separate --Mdir for {top}, existing output in {output} belongs to another build")
 
 
@@ -222,11 +281,59 @@ def main():
         scratch = Path(work).resolve()
         os.environ["WOLVRIX_INGEST_TRANSACTION_DIR"] = str(scratch / "ingest")
         model = scratch / "model"
+        # Build the production schedule without observation roots. A separate
+        # frontend session recovers expressions before optimization erases them.
+        options = {key: os.environ.pop(key) for key in ("WOLVRIX_GRHSIM_NETS", "WOLVRIX_GRHSIM_COVERAGE",
+                                                       "WOLVRIX_GRHSIM_HISTORY")
+                   if key in os.environ}
+        bindings = scratch / "bindings"
+        if options:
+            os.environ["WOLVRIX_GRHSIM_BINDINGS"] = str(bindings)
+            if "WOLVRIX_GRHSIM_NETS" in options:
+                os.environ["WOLVRIX_GRHSIM_DEEP_TRACE"] = "1"
         with wolvrix.Session() as session:
             generate(session, top, request, model)
+        if options:
+            del os.environ["WOLVRIX_GRHSIM_BINDINGS"]
+            if not bindings.is_file():
+                raise RuntimeError("installed Wolvrix lacks debug reconstruction, rebuild the release")
+            os.environ.update(options)
+            print("grhsim: reconstructing debug expressions", flush=True)
+            with wolvrix.Session() as session:
+                generate(session, top, request, model, bindings)
         manifest = json.loads((model / "manifest.json").read_text())
         if manifest["header"] != f"grhsim_{top}.hpp" or manifest["class"] != f"GrhSIM_{top}":
             raise RuntimeError(f"unexpected generated model name for {top}")
+        if options:
+            debug = f"grhsim_{top}_debug"
+            sources = sorted(p.name for p in model.glob(f"{debug}*.cpp"))
+            # Resolve the API's model references before the linker encounters the
+            # observer. Otherwise large debug units can separate eval from its body.
+            api = f"grhsim_{top}_api.cpp"
+            model_sources = manifest["sources"]
+            model_sources.remove(api)
+            model_sources.insert(0, api)
+            model_sources.extend(sources)
+            makefile = model / "Makefile"
+            prefix, rest = makefile.read_text().split("SOURCES :=", 1)
+            _, suffix = rest.split("\nOBJECTS :=", 1)
+            rules = prefix + "SOURCES := " + " \\\n    ".join(model_sources) + "\nOBJECTS :=" + suffix
+            if len(sources) > 1:
+                rules += (f"\n$(filter {debug}%.o,$(OBJECTS)): {debug}.hpp\n"
+                          f"$(filter {debug}%.o,$(OBJECTS)): private override CXXFLAGS += -O1 -g0\n")
+            makefile.write_text(rules)
+            units = [model / name for name in manifest["sources"]]
+            units.extend(model.glob("*.hpp"))
+            manifest["cpp_files"] = len(units)
+            manifest["cpp_bytes"] = sum(path.stat().st_size for path in units)
+            manifest["cpp_lines"] = sum(path.read_bytes().count(b"\n") for path in units)
+            with (model / "debug-unavailable.tsv").open() as stream:
+                missing = sum(1 for line in stream) - 1
+            manifest["debug_unavailable"] = missing
+            manifest["debug_history"] = "transfer_history(" in (model / manifest["header"]).read_text()
+            if missing:
+                print(f"grhsim: warning: {missing} unavailable debug points, see debug-unavailable.tsv", file=sys.stderr)
+            (model / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
         files = list(model.iterdir())
         replacing = (output / "manifest.json").exists()
         for file in files:
@@ -235,8 +342,12 @@ def main():
                 raise ValueError(f"refusing to overwrite {dest}")
         for file in files:
             file.replace(output / file.name)
+        if f"grhsim_{top}_debug0.cpp" in previous.difference(manifest["sources"]):
+            (output / f"grhsim_{top}_debug.hpp").unlink(missing_ok=True)
         for name in previous.difference(manifest["sources"]):
             (output / name).unlink(missing_ok=True)
+            if name.endswith("_debug.cpp"):
+                (output / "debug-unavailable.tsv").unlink(missing_ok=True)
     print(f"grhsim: generated {output / manifest['header']} and {output / 'Makefile'}")
 
 

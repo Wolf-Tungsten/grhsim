@@ -7,6 +7,7 @@ mixed FIRRTL, SystemVerilog and Verilog designs into two-state C++20 models.
 [Run the example](#run-a-mixed-language-example) ·
 [Build a model](#generate-a-model-for-your-design) ·
 [Record a waveform](#record-an-fst-waveform) ·
+[Inspect internal signals and coverage](#inspect-internal-signals-and-coverage) ·
 [Simulate XiangShan](#run-xiangshan-with-difftest) ·
 [XiangShan SystemVerilog](#xiangshan-systemverilog) ·
 [Compare CoreMark results](#xiangshan-coremark-results)
@@ -55,7 +56,7 @@ build jobs by default. On a memory-constrained host, run
 
 Run these commands from the GRHSIM checkout. Check that `command -v`
 points to this checkout's `bin/grhsim` and that the help lists
-`--trace-fst` and `--snapshot`.
+`--trace-fst`, `--trace-match`, `--coverage` and `--snapshot`.
 
 ```sh
 export GRHSIM_HOME="$PWD"
@@ -208,6 +209,134 @@ For standalone checkpoints, add `--snapshot` to generate
 defines the callback signatures.
 For whole-system checkpoints, use the [DiffTest commands](#save-and-resume-coremark).
 
+### Inspect internal signals and coverage
+
+Run `make example-debug` in the GRHSIM checkout. It simulates the mixed
+FIRRTL + SV accumulator, writes `build/debug/accumulator.fst`, exports
+`coverage.tsv` and `coverage.info` in the same directory, and prints
+unvisited states and transitions. See [example/debug.cpp](example/debug.cpp)
+for the complete testbench.
+
+The normal model keeps its original storage layout, scheduler and
+`eval()` code. With debugging requested, GRHSIM reads the same inputs a
+second time to generate a separate C++ observer. It reconstructs expressions
+from input ports and retained model state. Only the observer owns scratch
+values, edge history and counters. Debug generation takes extra time and
+memory. For a large design start with a module and a few signal paths.
+
+When tracing internal nets, the observer evaluates every reconstruction
+block on the first sample. On later samples it can reuse a block's outputs
+if all incoming values and retained state read by that block still match
+the previous sample. This comparison runs only during waveform capture.
+Reopening the waveform starts with a fresh sample.
+
+| Generator option | What it selects |
+| --- | --- |
+| `--trace-fst` | Top ports and persistent state in the existing model waveform API |
+| `--trace-level state-only` | Same as bare `--trace-fst` |
+| `--trace-level default` | Add recoverable named nets except underscore-prefixed signals and scopes |
+| `--trace-level all` | Include underscore-prefixed nets too. Both deep levels support repeated `--trace-match` filters |
+| `--trace-match 'adder.*'` | Also reconstruct matching named nets and submodule ports under `Accumulator.nets.adder`. Repeat for multiple paths |
+| `--trace-all` | Request all named internal signals. Includes FST support, as does `--trace-match` |
+| `--debug-history` | Reconstruct discarded deterministic registers by stepping the observer from reset |
+| `--coverage` | Enable all three coverage kinds in the observer |
+| `--coverage-line`, `--coverage-branch`, `--coverage-fsm` | Select individual kinds, in any combination |
+| `--coverage-module 'Core*'` | Limit automatic discovery to matching module definitions. Repeat to include more modules |
+| `--fsm u_core.phase=0,1,2,3` | Specify the expected unsigned values for a 1–64 bit register. Repeat for other machines |
+
+Paths start below the top module. Use dots between instances and quote
+shell globs. A glob can match across hierarchy levels. A FIRRTL bundle
+field in a flattened port name uses `__DOT__`. Deep tracing adds signals
+to the ordinary FST, so a short time window is useful even with a filter.
+
+```cpp
+GrhSIM_Accumulator dut;
+dut.init();
+GrhSIM_Accumulator::Debug debug(dut);
+debug.configure_waveform(true, "accumulator.fst");
+for (std::uint64_t t = 0; t < 6; ++t) {
+    dut.clock = t % 2;
+    dut.reset = t < 2;
+    dut.data = 3;
+    debug.eval();             // Includes one dut.eval().
+    debug.dump_waveform(t);   // Reconstruct only at requested sample times.
+}
+debug.configure_waveform(false);
+debug.write_coverage("coverage.tsv");
+```
+
+Use the [FST build flags](#record-an-fst-waveform) when tracing.
+The observer offers only the methods for the options you requested.
+For waveform-only runs without history, `dut.eval()` works directly. With coverage, call
+`debug.eval()` on every step you want to measure. Collection starts
+enabled. Use `debug.configure_coverage(false)` to pause, then
+`debug.configure_coverage(true)` with the current inputs before the next
+transition. `reset_coverage()` clears counters. After restoring a model
+snapshot call `debug.resync()` before changing inputs. This cuts transition
+history across the restore. Coverage stays separate from snapshots.
+Keep the model alive for the observer's lifetime and use one waveform
+owner per model.
+
+#### Reconstruct discarded state
+
+If a requested point depends on a register deleted during optimization,
+regenerate with `--debug-history`. This option adds work to the observer
+on **every** evaluation, including before the waveform window. Use
+`debug.eval()` from initialization onward. The observer computes the
+required register updates with the original input and pre-update values.
+It checks for skipped steps. It cannot recover missed history from a
+single snapshot of the optimized model. Random initialization, external
+side effects and state-dependent clocks in a discarded register's update
+can make reconstruction unavailable.
+
+When `manifest.json` has `debug_history` set to true, pair a model
+snapshot with `debug.transfer_history(write, false)` and use
+`debug.transfer_history(read, true)` just after the matching model
+restore. These callbacks use the same interface as the model snapshot.
+The latter call also resynchronizes coverage. Use the same generated
+model for both operations. DiffTest handles these calls automatically.
+
+#### Read and merge coverage
+
+```sh
+grhsim-coverage --missing --expect-arc value=0,3 --expect-arc value=3,6 \
+    --expect-arc value=6,9 --lcov build/debug/coverage.info build/debug/coverage.tsv
+grhsim-coverage --merge combined.tsv --lcov combined.info run1.tsv run2.tsv
+```
+
+Use reports from the same generated model. The reader checks site labels
+and expected states before summing counts. The tab-separated columns are
+`site`, `kind`, `source`, `arm`, `instance`, `from`, `to` and `hits`.
+Source locations refer to the ingested SV or FIRRTL, with line and column.
+LCOV includes lines and branch arms. The TSV also retains instance names,
+state visits and observed transitions.
+
+* Line coverage counts executable source sites. A line is covered if any
+  site on it was hit in any instance. The report sums their hits. Branch
+  arms are separate per site and instance, including SV `if`, `case` arms,
+  conditional expressions and FIRRTL `when` and `mux`.
+* Clocked statements use pre-update predicates on detected edges.
+  A state-dependent edge detector also samples the settled boundary.
+  Combinational conditions and FIRRTL dataflow are sampled once per
+  completed evaluation. A half-cycle driver therefore takes two samples
+  per cycle. These counts describe sampled paths, with no claims about
+  intermediate delta cycles or glitches.
+* State coverage uses post-evaluation visits. Automatic candidates come
+  from SV enums and constant case labels, or FIRRTL registers compared
+  with multiple constants. Check the inferred domain against your RTL.
+  An explicit `--fsm` overrides that register's domain. A `-` in `to`
+  means a declared state visit and `?` marks an unexpected state.
+  Transitions count changes between consecutive samples. Specify
+  `--expect-arc` for each legal change you want in the denominator.
+
+Read `debug-unavailable.tsv` next to the generated model. It lists
+requested points that could not be reconstructed, for example expressions
+that require re-executing DPI or reading discarded state without a
+retained equivalent. The observer never invokes DPI a second time.
+Coverage reports carry these gaps as `unavailable-*` rows. The summary
+flags incomplete coverage and excludes these rows from percentages.
+`--missing` shows both unavailable and unhit points.
+
 ## Run XiangShan with DiffTest
 
 This walkthrough builds a single-core XiangShan emulator and runs the
@@ -312,7 +441,15 @@ to a built DRAMsim3 checkout and add `WITH_DRAMSIM3=1` to the build.
 ### Record a cycle window
 
 The standard GRHSIM emulator includes waveform and snapshot support.
-Both stay idle until requested. In the same shell, capture four cycles
+DiffTest selects `GRHSIM_TRACE_LEVEL=default` for enabled FST builds.
+Use `EMU_TRACE_ALL=1` to include underscore-prefixed internal nets or
+`GRHSIM_TRACE_LEVEL=state-only` to skip waveform reconstruction. An
+explicit level overrides `EMU_TRACE_ALL`. Set `EMU_TRACE=0` to omit FST.
+The two deep levels honor `GRHSIM_TRACE_FLAGS="--trace-match PATH.*"`.
+Reconstruction adds generation and compilation work even if no waveform
+is captured. The sampling window and edge selection work at every level.
+
+Waveform and snapshot recording stay idle until requested. In the same shell, capture four cycles
 without rebuilding the emulator.
 
 ```sh
@@ -324,6 +461,29 @@ without rebuilding the emulator.
 10,003 inclusive. Open `build/coremark.fst` in GTKWave or another FST
 viewer. Use `--dump-wave-full` to capture both edges. Keep the window
 short to limit file size.
+
+### Measure a XiangShan module
+
+Use a DiffTest checkout with GRHSIM coverage support. For the mixed
+input, build the observer for one instruction MMIO entry and run
+CoreMark with a four-cycle waveform window.
+
+```sh
+entry=cpu.l_soc.core_with_l2.core.frontend.inner.instrUncache.entries_0
+make -j8 emu GRHSIM=1 WITH_CHISELDB=0 WITH_CONSTANTIN=0 EMU_TRACE=fst EMU_COVERAGE=1 \
+    GRHSIM_COVERAGE_FLAGS="--coverage --coverage-module InstrMMIOEntry --fsm $entry.state=0,1,2,3" \
+    GRHSIM_TRACE_FLAGS="--trace-match $entry.*"
+GRHSIM_COVERAGE_PATH="$PWD/build/coverage.tsv" ./build/emu -i "$image" --diff "$ref" \
+    -b 10000 -e 10003 --dump-wave-full --wave-path="$PWD/build/coremark.fst" --dump-coverage
+grhsim-coverage --missing build/coverage.tsv
+```
+
+For split SV, add `CHISEL_TARGET=systemverilog`, use
+`bosc_InstrMMIOEntry` and replace `inner.instrUncache` with
+`inner_instrUncache` in the path. DiffTest collects coverage across
+the run only when `--dump-coverage` is supplied. The waveform window
+controls only FST sampling. Give each concurrent run a different
+`GRHSIM_COVERAGE_PATH` or let DiffTest choose a per-process file.
 
 ### Save and resume CoreMark
 
