@@ -383,15 +383,32 @@ DiffTest, reached `HIT GOOD TRAP` and reported identical CoreMark CRCs.
 
 ### Simulation performance with eight concurrent processes
 
-| Simulator (input) | Baseline | Large pages | PGO | PGO + large pages | PGO + large pages + BOLT |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| GRHSIM (FIRRTL + SV) | 5.670 | 5.845 | 7.870 | 8.173 | 8.315 |
-| GRHSIM (SV) | 4.576 | 4.717 | 5.855 | 6.060 | 6.129 |
-| GSIM (FIRRTL) | 2.974 | 3.102 | 5.041 | 5.259 | 5.337 |
-| Verilator 5.026 (SV) | 0.992 | 1.008 | 2.216 | 2.274 | 2.567 |
-| Verilator 5.054 (SV) | 1.145 | 1.163 | 2.691 | 2.751 | 2.895 |
+Choose a configuration based on how often you rebuild the simulator.
 
-Each cell gives the **mean per-process throughput in kHz** for two batches
+- **Daily RTL iteration — large pages.** Use the baseline executable with
+  large pages enabled. This avoids profile collection and a second build
+  after each RTL change. On CoreMark, GRHSIM reached **1.88×** GSIM's
+  rate with FIRRTL + SV and **4.05×** Verilator 5.054's rate on the same SV input.
+- **Batch regression — PGO + large pages + BOLT.** When many tests share
+  one executable, you can spread the cost of PGO training, recompilation,
+  branch profiling and BOLT optimization across the suite. On CoreMark,
+  GRHSIM reached **1.56×** GSIM's rate with FIRRTL + SV and **2.12×**
+  Verilator 5.054's rate on the same SV input.
+
+Speedups use unrounded rates from the same column.
+The table reports **kHz per process** and excludes build, profiling and
+page warm-up time. The profiles came from CoreMark, so gains on other
+regression workloads may differ.
+
+| Simulator (input) | Baseline | **Large pages** | PGO | PGO + large pages | **PGO + large pages + BOLT** |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| GRHSIM (FIRRTL + SV) | 5.670 | **5.845** | 7.870 | 8.173 | **8.315** |
+| GRHSIM (SV) | 4.576 | **4.717** | 5.855 | 6.060 | **6.129** |
+| GSIM (FIRRTL) | 2.974 | **3.102** | 5.041 | 5.259 | **5.337** |
+| Verilator 5.026 (SV) | 0.992 | **1.008** | 2.216 | 2.274 | **2.567** |
+| Verilator 5.054 (SV) | 1.145 | **1.163** | 2.691 | 2.751 | **2.895** |
+
+Each cell gives the mean per-process throughput for two batches
 of eight concurrent, single-threaded processes. Each batch used the time
 from the first worker's start to the last worker's finish. We divided total
 guest cycles by this time and by eight, then averaged the two batch rates.
