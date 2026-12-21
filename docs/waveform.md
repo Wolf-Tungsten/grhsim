@@ -1,6 +1,6 @@
 # Recording FST waveforms
 
-[GRHSIM](../README.md) · [Coverage](coverage.md) · [XiangShan setup](../README.md#run-xiangshan-with-difftest)
+[GRHSIM](../README.md) · [Coverage](coverage.md) · [XiangShan setup](xiangshan.md)
 
 Choose the signals when generating the model and the time window when
 running it. For a first look inside a large design, start with
@@ -8,7 +8,7 @@ running it. For a first look inside a large design, start with
 
 ## Try the accumulator
 
-After [installation](../README.md#install), run the mixed FIRRTL and
+After [installation](../README.md#1-install), run the mixed FIRRTL and
 SystemVerilog example from the release checkout.
 
 ```sh
@@ -63,7 +63,7 @@ grhsim --top-module Accumulator --Mdir build/wave \
 
 ## Sample from C++
 
-For `state-only`, use the [model API example](../README.md#record-an-fst-waveform).
+For `state-only`, use the [model API example](#state-only-waveforms).
 For `default` and `all`, use the generated `Debug` observer for both
 opening and dumping the FST. Keep the model alive while the observer
 exists. Only one owner should control a model's waveform.
@@ -93,8 +93,8 @@ int main() {
 }
 ```
 
-Use the [testbench Makefile](../README.md#link-a-c-testbench) from the
-README with the model generated above.
+Use the [testbench Makefile](model.md#link-a-c-testbench) from the
+model guide with the model generated above.
 
 ```sh
 make -f run.mk -j4 MODEL=build/wave TB=wave.cpp \
@@ -105,10 +105,46 @@ For [coverage](coverage.md#control-collection-from-c) or history tracking,
 replace `dut.eval()` with `debug.eval()`. It advances the model once.
 Calling both would evaluate the same step twice.
 
+## State-only waveforms
+
+Generate with `--trace-fst` to make tracing available. The testbench
+chooses when to open the file and which evaluations to record. Save this
+short testbench as `trace.cpp` alongside [`run.mk`](model.md#link-a-c-testbench).
+
+```cpp
+#include "grhsim_Accumulator.hpp"
+
+int main() {
+    GrhSIM_Accumulator dut;
+    dut.init();
+    dut.configure_waveform(true, "build/accumulator.fst");
+    for (unsigned t = 0; t < 4; ++t) {
+        dut.reset = t < 2;
+        dut.data = 3;
+        dut.clock = t % 2;
+        dut.eval();
+        dut.dump_waveform(t);
+    }
+    dut.configure_waveform(false);
+    return dut.total == 3 ? 0 : 1;
+}
+```
+
+```sh
+grhsim --trace-fst --top-module Accumulator --Mdir build/trace \
+    example/Accumulator.fir example/Adder.sv
+make -f run.mk -j4 MODEL=build/trace TB=trace.cpp \
+    CPPFLAGS="-I$(grhsim --fst-include)" LDLIBS="$(grhsim --fst-library) -lz"
+```
+
+Open `build/accumulator.fst` in an FST viewer. Each call to
+`dump_waveform(t)` samples the evaluated model at time `t` in nanoseconds.
+The first rising edge resets the total and the second sets it to 3.
+
 ## Capture a XiangShan window
 
-Follow the [XiangShan walkthrough](../README.md#run-xiangshan-with-difftest)
-through the [CoreMark setup](../README.md#4-run-coremark). From
+Follow the [XiangShan walkthrough](xiangshan.md)
+through the [CoreMark setup](xiangshan.md#4-run-coremark). From
 `$NOOP_HOME`, build a mixed-input emulator with a filter on one instruction
 MMIO entry, then record cycles 10000 through 10003 inclusive.
 
@@ -124,7 +160,7 @@ make -j8 emu GRHSIM=1 WITH_CHISELDB=0 WITH_CONSTANTIN=0 EMU_TRACE=fst \
 both edges. A new window only needs another emulator invocation. Regenerate
 the model when changing the level or signal selection. For split SV, add
 `CHISEL_TARGET=systemverilog` and change `inner.instrUncache` to
-`inner_instrUncache`. For a late failure, [resume a snapshot](../README.md#save-and-resume-coremark)
+`inner_instrUncache`. For a late failure, [resume a snapshot](xiangshan.md#save-and-resume-coremark)
 near the failing cycle.
 
 ## Cost and missing signals

@@ -1,0 +1,173 @@
+# Run XiangShan with DiffTest
+
+This walkthrough builds a single-core XiangShan emulator and runs the
+two-iteration CoreMark image against NEMU. The XiangShan checkout supplies
+both the image and the NEMU shared library. Keep the GRHSIM environment
+from [Install](../README.md#1-install) active throughout.
+
+## 1. Prepare the toolchain
+
+We used Clang 22.1.2, JDK 17 and Mill 0.12.3. On x86-64 Ubuntu 24.04,
+install the extra packages and select JDK 17.
+
+```sh
+sudo apt install -y openjdk-17-jdk-headless curl time libzstd-dev
+export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+export PATH="$JAVA_HOME/bin:$PATH"
+```
+
+If you already have a Mill launcher that reads `.mill-version`, skip this
+step. Otherwise, install the pinned Mill executable inside the GRHSIM
+build directory and add it to your shell's search path.
+
+```sh
+mkdir -p "$GRHSIM_HOME/build/tools"
+curl -fL https://repo.maven.apache.org/maven2/com/lihaoyi/mill-dist/0.12.3/mill-dist-0.12.3.jar \
+    -o "$GRHSIM_HOME/build/tools/mill"
+chmod +x "$GRHSIM_HOME/build/tools/mill"
+export PATH="$GRHSIM_HOME/build/tools:$PATH"
+```
+
+## 2. Check out XiangShan and its matching submodules
+
+Use a fresh directory to avoid reusing RTL or object files from another
+simulator. This release pins Wolvrix `9dfed1e821` and supports both mixed
+FIRRTL + SV and split SystemVerilog inputs with the XiangShan revision below.
+
+```sh
+cd "$GRHSIM_HOME/.."
+git clone --branch dev-kmhv2sting-grhsim https://github.com/OpenXiangShan/XiangShan.git
+cd XiangShan
+git checkout 0f51e933b8
+export NOOP_HOME="$PWD"
+make init
+git submodule status difftest ready-to-run
+mill -i --version
+grhsim --fst-library
+```
+
+Check for DiffTest `6ab4b4c803` and `ready-to-run` `05f8ea68`.
+Keep these revisions together so the emulator and NEMU agree on the
+checkpoint interface. Run the remaining commands from `$NOOP_HOME`.
+
+## 3. Build the emulator
+
+In this walkthrough, the C++ generator used about 77 GiB of peak
+resident memory. Use `-j4` in place of `-j8` to reduce memory use during
+the subsequent compilation. The model runs on one thread.
+
+```sh
+make -j8 emu GRHSIM=1 WITH_CHISELDB=0 WITH_CONSTANTIN=0
+```
+
+The first build downloads Scala dependencies and generates
+`build/rtl/SimTop.fir`. GRHSIM combines this FIRRTL design with the
+surrounding SystemVerilog and Verilog modules to generate C++. The build
+then compiles the model and DiffTest into `build/emu`. To stop after C++
+generation, replace `emu` with `emu-mk`.
+The model is in `build/grhsim-compile/model/`.
+
+### XiangShan SystemVerilog
+
+GRHSIM can also compile the split SystemVerilog files from XiangShan's
+`sim-verilog` target directly, preserving all 47 immediate assertions in
+the single-core `DefaultConfig` design. Use a fresh build directory when
+switching inputs. To select SystemVerilog, run the following build command.
+
+```sh
+make -j8 emu GRHSIM=1 CHISEL_TARGET=systemverilog WITH_CHISELDB=0 WITH_CONSTANTIN=0
+```
+
+The same CoreMark, waveform and snapshot commands below work with both
+inputs. Omit `CHISEL_TARGET` to use the mixed FIRRTL + SV input.
+
+## 4. Run CoreMark
+
+```sh
+image=ready-to-run/coremark-2-iteration.bin
+ref=ready-to-run/riscv64-nemu-interpreter-so
+./build/emu -i "$image" --diff "$ref" -b 0 -e 0
+```
+
+Look for `Difftest enabled.` and `HIT GOOD TRAP at pc = 0x80001ca0`.
+Our run completed 663,692 instructions in 301,713 guest cycles.
+`-b` and `-e` set the logging window. To stop early during debugging,
+add `-C 20000` for a 20,000-cycle limit.
+
+This example uses the default memory model and no PGO. The
+[CoreMark comparison](benchmarks.md) used DRAMsim3, so guest
+cycle counts can differ. To use DRAMsim3, export `DRAMSIM3_HOME` pointing
+to a built DRAMsim3 checkout and add `WITH_DRAMSIM3=1` to the build.
+
+## Record a cycle window
+
+The standard GRHSIM emulator includes waveform and snapshot support.
+DiffTest selects `GRHSIM_TRACE_LEVEL=default` for enabled FST builds.
+Use `EMU_TRACE_ALL=1` to include underscore-prefixed internal nets or
+`GRHSIM_TRACE_LEVEL=state-only` to skip waveform reconstruction. An
+explicit level overrides `EMU_TRACE_ALL`. Set `EMU_TRACE=0` to omit FST.
+The two deep levels honor `GRHSIM_TRACE_FLAGS="--trace-match PATH.*"`.
+Reconstruction adds generation and compilation work even if no waveform
+is captured. The sampling window and edge selection work at every level.
+
+Waveform and snapshot recording stay idle until requested. In the same shell, capture four cycles
+without rebuilding the emulator.
+
+```sh
+./build/emu -i "$image" --diff "$ref" -b 10000 -e 10003 \
+    --dump-wave --wave-path="$PWD/build/coremark.fst"
+```
+
+`--dump-wave` samples after each falling edge from cycle 10,000 through
+10,003 inclusive. Open `build/coremark.fst` in GTKWave or another FST
+viewer. Use `--dump-wave-full` to capture both edges. Keep the window
+short to limit file size.
+
+## Measure a XiangShan module
+
+Use a DiffTest checkout with GRHSIM coverage support. For the mixed
+input, build the observer for one instruction MMIO entry and run
+CoreMark with a four-cycle waveform window.
+
+```sh
+entry=cpu.l_soc.core_with_l2.core.frontend.inner.instrUncache.entries_0
+make -j8 emu GRHSIM=1 WITH_CHISELDB=0 WITH_CONSTANTIN=0 EMU_TRACE=fst EMU_COVERAGE=1 \
+    GRHSIM_COVERAGE_FLAGS="--coverage --coverage-module InstrMMIOEntry --fsm $entry.state=0,1,2,3" \
+    GRHSIM_TRACE_FLAGS="--trace-match $entry.*"
+GRHSIM_COVERAGE_PATH="$PWD/build/coverage.dat" ./build/emu -i "$image" --diff "$ref" \
+    -b 10000 -e 10003 --dump-wave-full --wave-path="$PWD/build/coremark.fst" --dump-coverage
+grhsim-coverage --annotate build/annotated --html build/coverage-html --json build/coverage.json build/coverage.dat
+```
+
+Open `build/coverage-html/index.html` or [review the JSON](coverage.md#review-uncovered-lines-in-json)
+in `build/coverage.json`. The HTML report shows the original
+FIRRTL or SV locations. Text listings are generated for SV and Verilog.
+
+For split SV, add `CHISEL_TARGET=systemverilog`, use
+`bosc_InstrMMIOEntry` and replace `inner.instrUncache` with
+`inner_instrUncache` in the path. DiffTest collects coverage across
+the run only when `--dump-coverage` is supplied. The waveform window
+controls only FST sampling. Give each concurrent run a different
+`GRHSIM_COVERAGE_PATH` or let DiffTest choose a per-process file.
+
+## Save and resume CoreMark
+
+For the default RAM size, snapshots require Linux headers and a running
+kernel with `PAGEMAP_SCAN` support.
+
+Save one checkpoint at guest tick 150,000 and let CoreMark finish.
+Then resume from that file and capture both clock edges around cycle
+160,000 in a new trace.
+
+```sh
+GRHSIM_SNAPSHOT_CYCLE=150000 GRHSIM_SNAPSHOT_PATH="$PWD/build/guest.snapshot" \
+    ./build/emu -i "$image" --diff "$ref" -b 0 -e 0 --enable-snapshot
+
+./build/emu -i "$image" --diff "$ref" --load-snapshot="$PWD/build/guest.snapshot" \
+    --dump-wave-full -b 160000 -e 160003 --wave-path="$PWD/build/after.fst"
+```
+
+Restore only trusted snapshots with the same executable, image, NEMU
+library and memory configuration. Both runs should reach `HIT GOOD TRAP`
+with matching final instruction and cycle counts. See
+`$NOOP_HOME/difftest/docs/test.md` for supported configurations.

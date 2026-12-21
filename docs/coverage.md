@@ -1,6 +1,6 @@
 # Measuring line, branch and FSM coverage
 
-[GRHSIM](../README.md) · [Waveforms](waveform.md) · [XiangShan setup](../README.md#run-xiangshan-with-difftest)
+[GRHSIM](../README.md) · [Waveforms](waveform.md) · [XiangShan setup](xiangshan.md)
 
 Choose coverage points when generating the model, collect hits while
 running each test and combine the reports afterward. For a large design,
@@ -10,7 +10,7 @@ the production model's `eval()`.
 
 ## Try the accumulator
 
-After [installation](../README.md#install), run the mixed FIRRTL and
+After [installation](../README.md#1-install), run the mixed FIRRTL and
 SystemVerilog example.
 
 ```sh
@@ -82,8 +82,8 @@ int main() {
 }
 ```
 
-Use the [testbench Makefile](../README.md#link-a-c-testbench) from the
-README. The summary should now show four visited states and one hit
+Use the [testbench Makefile](model.md#link-a-c-testbench) from the
+model guide. The summary should now show four visited states and one hit
 out of the one requested transition.
 
 ```sh
@@ -163,6 +163,42 @@ at the same file, line, column and instance. If no arm ran, the share
 is `n/a`. Merging runs adds counts before computing the share. Use
 `--expect-arc` to include legal but unobserved transitions.
 
+## Review uncovered lines in JSON
+
+Export a report from one run or several runs of the same generated
+model. JSON export alone works even if the RTL files are on another
+machine. `make example-debug` also writes `build/debug/coverage.json`.
+
+```sh
+grhsim-coverage --json coverage.json run1.dat run2.dat
+jq -r '.files[] | select(.uncovered_lines | length > 0) |
+  [.path, (.uncovered_lines | join(","))] | @tsv' coverage.json
+```
+
+The optional `jq` command prints one row per file with misses. For example,
+`Core.sv` followed by `3,12` means that lines 3 and 12 were below the hit
+threshold. Open those lines in the RTL revision used to generate the
+model. To find missed branch arms even on covered lines, run
+
+```sh
+jq '.files[] | .path as $path | .branches[] | select(.covered == false) |
+  {path: $path, line, column, instance, arm, hits}' coverage.json
+```
+
+The UTF-8 report uses `schema_version: 1`. Counts are summed across
+`inputs` before applying `minimum_hits` (`--annotate-min`, default 1).
+
+| Field | Interpretation |
+| --- | --- |
+| `summary` | `covered` and `total` for lines, branches, states and target arcs. A zero total means no points in that category. |
+| `files[].path` | Original source path, including FIRRTL files. No source text is embedded. |
+| `files[].line_hits` | One-based line numbers as string keys, with hit counts summed over all sites and instances. Absent lines have no measurable line counter. |
+| `files[].uncovered_lines` | Sorted integer line numbers with fewer than `minimum_hits` hits. Branch misses are tracked separately. |
+| `files[].branches[]` | Site, line, column, instance, arm, hits and `covered`. The observed `probability` ranges from 0 to 1 and is `null` when no arm ran at that location and instance. |
+| `states`, `unexpected_states` | Visits by instance and state value. Only declared states enter the denominator. |
+| `observed_arcs`, `target_arcs` | Changes by instance, `from`, `to` and hits. Repeat `--expect-arc` at export to include required transitions with zero hits. States and arcs always require one hit. |
+| `unavailable` | Kind, original source location, arm, instance and reason for each reconstruction gap. These points are excluded from totals and misses. |
+
 ## Read and merge reports
 
 Give each run a separate output path. Use reports from the same generated
@@ -195,7 +231,7 @@ percentages exclude unavailable points, even when the result reads 100%.
 
 ## Measure one XiangShan module
 
-Follow the [CoreMark setup](../README.md#4-run-coremark) for the matching
+Follow the [CoreMark setup](xiangshan.md#4-run-coremark) for the matching
 DiffTest checkout. From `$NOOP_HOME`, select the instruction MMIO entry
 module and declare a state domain for one instance. This example leaves
 waveform support off.
@@ -206,7 +242,7 @@ make -j8 emu GRHSIM=1 WITH_CHISELDB=0 WITH_CONSTANTIN=0 EMU_TRACE=0 EMU_COVERAGE
     GRHSIM_COVERAGE_FLAGS="--coverage --coverage-module InstrMMIOEntry --fsm $entry.state=0,1,2,3"
 GRHSIM_COVERAGE_PATH="$PWD/build/entry.dat" ./build/emu \
     -i "$image" --diff "$ref" -b 0 -e 0 --dump-coverage
-grhsim-coverage --annotate build/annotated --html build/entry-html build/entry.dat
+grhsim-coverage --annotate build/annotated --html build/entry-html --json build/entry.json build/entry.dat
 ```
 
 `EMU_COVERAGE=1` builds support. DiffTest collects across the run only
@@ -226,4 +262,4 @@ make coverage GRHSIM=1 COVERAGE_DATA="$PWD/build/entry.dat" \
 For split SV,
 add `CHISEL_TARGET=systemverilog`, use `bosc_InstrMMIOEntry` and replace
 `inner.instrUncache` with `inner_instrUncache`. To collect both kinds of
-output, see the [combined example](../README.md#measure-a-xiangshan-module).
+output, see the [combined example](xiangshan.md#measure-a-xiangshan-module).

@@ -1,0 +1,73 @@
+---
+name: grhsim
+description: Generate and run GRHSIM C++ models from FIRRTL, SystemVerilog or Verilog, integrate C++ testbenches, debug FST waveforms, review uncovered RTL lines and branches with grhsim-coverage, or run XiangShan CoreMark with DiffTest.
+---
+
+# Use GRHSIM
+
+## Identify the workflow
+
+- Resolve the launcher with `command -v grhsim`. Use the checkout containing
+  that launcher's `bin/` directory. Check `grhsim --version` and `grhsim --help`.
+  If the environment is missing, follow [installation](../../README.md#1-install).
+- Look for the project's existing simulation target, top, source list,
+  defines, testbench, expected result and working directory. Reuse them.
+  For an existing GRHSIM coverage file, skip generation and go straight to review.
+- To check the installation, run `make example` in the checkout. Expect
+  totals 0, 3, 10 and 4. Use `make example-debug` for an FST and coverage
+  reports in `build/debug/`.
+
+## Build and run
+
+Pass the top and the implementations of external modules together.
+Use `-F` for paths relative to the list and `-f` for paths relative to
+the working directory. Preserve input order, include paths and defines.
+Give each top and configuration a separate output directory.
+
+```sh
+grhsim --top-module Accumulator --Mdir build/model example/Accumulator.fir example/Adder.sv
+make -C build/model -j4
+```
+
+This builds a static archive. Follow the [testbench recipe](../../docs/model.md#link-a-c-testbench)
+to link and run it. Read the generated public header for port types.
+Call `init()` once, apply reset and drive inputs before evaluation.
+Evaluate each clock phase once. Check outputs against the testbench
+expectations and report the first mismatch with its cycle and inputs.
+
+For [XiangShan](../../docs/xiangshan.md), follow the pinned DiffTest setup.
+Keep mixed and split SV builds separate. Check the trap, DiffTest result
+and guest counts before comparing throughput.
+
+## Observe a failure
+
+- For [waveforms](../../docs/waveform.md), start with a short window.
+  Use `--trace-fst` for ports and state, `--trace-level default` for named
+  internals or `--trace-level all` for private names too. Quote
+  `--trace-match 'adder.*'` paths below the top. Dump after evaluation
+  with increasing timestamps. Close the waveform before inspecting it.
+- For [coverage](../../docs/coverage.md), generate with `--coverage`.
+  Limit large designs with `--coverage-module 'Core*'` using module names.
+  Use instance paths for explicit FSM domains such as `--fsm u.phase=0,1,2`.
+  Construct the generated `Debug` observer after initialization.
+  Replace `dut.eval()` with `debug.eval()` on measured steps. Calling both
+  advances the model twice. Write a separate `debug.write_coverage("run.dat")`
+  file per test.
+- Check `debug-unavailable.tsv` for missing points. For discarded deterministic
+  registers, try `--debug-history` and step the observer from reset.
+
+## Review coverage
+
+```sh
+grhsim-coverage --json coverage.json run.dat
+jq '.files[] | select(.uncovered_lines | length > 0) | {path, uncovered_lines}' coverage.json
+```
+
+Merge only runs of the same model by passing multiple input files.
+Read the [JSON field definitions](../../docs/coverage.md#review-uncovered-lines-in-json).
+Check `minimum_hits` and `unavailable` before interpreting percentages.
+Match each missed line to the corresponding source revision. Inspect
+`branches[]` with `covered == false` separately, including on hit lines.
+Review zero-hit states and requested arcs. Use `--expect-arc` for known
+legal transitions. Report file, line, guarding condition and a stimulus
+that could exercise it. Separate reconstruction gaps from test gaps.

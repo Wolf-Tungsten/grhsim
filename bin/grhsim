@@ -77,15 +77,15 @@ def read_inputs(arguments, base, sources, flags, includes, stack=()):
             sources.append({"language": language, "path": str(path)})
 
 
-def parse_args():
-    from importlib.metadata import version
+def argument_parser(wolvrix_version=None):
+    skill = Path(__file__).resolve().parents[1] / "skills/grhsim/SKILL.md"
 
     parser = argparse.ArgumentParser(
         prog="grhsim", allow_abbrev=False, description=__doc__,
         usage="%(prog)s [--cc] [--trace-fst | --trace-all | --trace-match GLOB] [--coverage] "
               "[--snapshot] --top-module TOP [--Mdir DIR] [input options] FILE ...",
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="""inputs:
+        epilog=f"""inputs:
   FILE              .fir, .firrtl, .sv or .v, in any combination
   -f LIST, -F LIST  Read a file list relative to the working directory (-f)
                     or to the list's directory (-F). A list can replace FILE.
@@ -94,8 +94,11 @@ def parse_args():
   -y DIR, -v FILE   Search a library directory or load a library file
 
 example:
-  grhsim --cc --top-module SimTop --Mdir obj_dir SimTop.fir SimJTAG.v +define+DIFFTEST""")
-    parser.add_argument("--version", action="version", version=f"grhsim (Wolvrix {version('wolvrix')})")
+  grhsim --cc --top-module SimTop --Mdir obj_dir SimTop.fir SimJTAG.v +define+DIFFTEST
+
+AI agent instructions (read the GRHSIM skill):
+  {skill}""")
+    parser.add_argument("--version", action="version", version=f"grhsim (Wolvrix {wolvrix_version})")
     parser.add_argument("--cc", action="store_true", help="emit C++ and a Makefile (default)")
     parser.add_argument("--trace-fst", action="store_true", help="emit on-demand FST waveform support")
     parser.add_argument("--trace-level", choices=("state-only", "default", "all"),
@@ -119,6 +122,13 @@ example:
     mode.add_argument("--fst-library", action="store_true", help="print the libfst archive path and exit")
     parser.add_argument("--Mdir", dest="output", type=Path, default=Path("obj_dir"), metavar="DIR",
                         help="model output directory (default: obj_dir)")
+    return parser
+
+
+def parse_args():
+    from importlib.metadata import version
+
+    parser = argument_parser(version("wolvrix"))
     args, inputs = parser.parse_known_args()
     kinds = [kind for kind in ("line", "branch", "fsm")
              if args.coverage or getattr(args, "coverage_" + kind) or (kind == "fsm" and args.fsm)]
@@ -271,6 +281,9 @@ def previous_sources(output, top):
 
 
 def main():
+    if sys.argv[1:] in (["-h"], ["--help"]):
+        argument_parser().print_help()
+        return
     use_release_python()
     import wolvrix
 
