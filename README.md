@@ -7,7 +7,7 @@ mixed FIRRTL, SystemVerilog and Verilog designs into two-state C++20 models.
 
 ## 1. Install
 
-### Install a prebuilt wheel
+### 1.1 Install a prebuilt wheel
 
 Download a wheel from [GitHub Releases](https://github.com/Wolf-Tungsten/grhsim/releases/latest)
 or install v0.1.0 directly in a CPython 3.10 environment on x86-64 Linux
@@ -38,14 +38,14 @@ and give it to your coding agent. To read it directly, run
 
 See the [wheel build and release guide](python-wheel/README.md) for maintainer instructions.
 
-### Build from source without Docker
+### 1.2 Build from source
 
 The standalone example needs a C++20 compiler, CMake 3.26 or newer,
 Python 3.9 or newer and the development libraries below. We tested
 x86-64 Ubuntu 24.04 LTS with Clang 22.1.2, CMake 3.28.3 and Python 3.12.3.
 XiangShan has [additional dependencies](docs/xiangshan.md).
 
-### 1. Install the build dependencies
+#### 1.2.1 Install the build dependencies
 
 ```sh
 sudo apt update
@@ -57,7 +57,7 @@ GRHSIM uses `clang` and `clang++` by default. To use a separate LLVM
 installation, put its `bin` directory first on `PATH` before running the
 installer. Use the same toolchain when compiling generated models.
 
-### 2. Build GRHSIM in the checkout
+#### 1.2.2 Build GRHSIM in the checkout
 
 If you already have the repository, run `./install.sh` from its root.
 
@@ -73,7 +73,7 @@ needs network access for Git, Python and CMake dependencies. It uses four
 build jobs by default. On a memory-constrained host, run
 `CMAKE_BUILD_PARALLEL_LEVEL=2 ./install.sh`.
 
-### 3. Put the launcher on PATH
+#### 1.2.3 Put the launcher on PATH
 
 Run these commands from the GRHSIM checkout. Check that `command -v`
 points to this checkout's `bin/grhsim`.
@@ -91,12 +91,6 @@ and `wolvrix/` together. For new shells, repeat the exports or put them
 in your shell profile with the absolute checkout path in `GRHSIM_HOME`.
 After updating the checkout, rerun `./install.sh` to rebuild its dependencies.
 
-### Query waveform build flags
-
-Both installations support the same [waveform Makefile](docs/waveform.md#standalone-makefile).
-Use `grhsim --cflags` to compile the model and `grhsim --ldflags` after
-the model archive when linking. Both installations link system zlib (`-lz`).
-
 ## 2. Quick start
 
 Simulate an 8-bit accumulator built from two languages.
@@ -112,7 +106,7 @@ cd "$GRHSIM_HOME"
 make example
 ```
 
-### 1. Generate and build the model
+### 2.1 Generate and build the model
 
 The first part of `make example` runs these steps. You can also run them
 individually to see what GRHSIM generates.
@@ -128,7 +122,7 @@ Passing both files together lets GRHSIM resolve the external `Adder`.
 `--Mdir` selects the directory for the generated header, sources and
 Makefile. The second command builds `libgrhsim_Accumulator.a`.
 
-### 2. Link and run the testbench
+### 2.2 Link and run the testbench
 
 The [C++ testbench](example/tb.cpp) includes `grhsim_Accumulator.hpp`,
 constructs a `GrhSIM_Accumulator` and calls `dut.init()` once. Each tick
@@ -153,7 +147,7 @@ clang++ -std=c++20 -Ibuild/example example/tb.cpp \
 ./build/example/sim
 ```
 
-### 3. Check the result
+### 2.3 Check the result
 
 Compare the last four lines of output with the expected values.
 
