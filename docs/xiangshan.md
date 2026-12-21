@@ -31,7 +31,7 @@ export PATH="$GRHSIM_HOME/build/tools:$PATH"
 ## 2. Check out XiangShan and its matching submodules
 
 Use a fresh directory to avoid reusing RTL or object files from another
-simulator. This release pins Wolvrix `1fd0d45065` and supports both mixed
+simulator. This release pins Wolvrix `1b6c908740` and supports both mixed
 FIRRTL + SV and split SystemVerilog inputs with the XiangShan revision below.
 
 ```sh
@@ -67,6 +67,17 @@ surrounding SystemVerilog and Verilog modules to generate C++. The build
 then compiles the model and DiffTest into `build/emu`. To stop after C++
 generation, replace `emu` with `emu-mk`.
 The model is in `build/grhsim-compile/model/`.
+
+### Kunminghu V3 FIRRTL
+
+For V3, use the [dev-kmhv3-grhsim branch](https://github.com/OpenXiangShan/XiangShan/tree/4f0ab95d73753da9cd27775f7fa7c767db4d4b43)
+in a separate checkout with Mill 0.12.17. Commit `4f0ab95d73` pins
+DiffTest `c161b6ee1` and ready-to-run `86874aec`. After `make init`,
+enable the verification layer when building the emulator.
+
+```sh
+make -j8 emu GRHSIM=1 GRHSIM_FIRRTL_LAYERS=Verification.Assert WITH_CHISELDB=0 WITH_CONSTANTIN=0
+```
 
 For Kunminghu V3 FIRRTL containing `Verification` and `Verification.Assert`
 blocks, pass `--firrtl-layer Verification.Assert` to GRHSIM to include
