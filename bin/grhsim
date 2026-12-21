@@ -101,6 +101,8 @@ AI agent instructions (read the GRHSIM skill):
   {SKILL}""")
     parser.add_argument("--version", action="version", version=version_text)
     parser.add_argument("--cc", action="store_true", help="emit C++ and a Makefile (default)")
+    parser.add_argument("--firrtl-layer", action="append", default=[], metavar="PATH",
+                        help="enable a FIRRTL layer and its ancestors (repeatable, e.g. Verification.Assert)")
     parser.add_argument("--trace-fst", action="store_true", help="emit on-demand FST waveform support")
     parser.add_argument("--trace-level", choices=("state-only", "default", "all"),
                         help="FST signal selection (default hides underscore-prefixed nets and scopes)")
@@ -225,6 +227,7 @@ def parse_args():
     return args.top_module, args.output, dict(
         sources=sources, tops=[args.top_module], slang_args=flags,
         firrtl_options={"resource_roots": includes, "lower_threads": 4, "invalid_policy": "firtool",
+                        "enabled_layers": args.firrtl_layer,
                         "randomize_disabled_reads": "RANDOMIZE_GARBAGE_ASSIGN" in defines},
     )
 

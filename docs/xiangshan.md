@@ -68,6 +68,13 @@ then compiles the model and DiffTest into `build/emu`. To stop after C++
 generation, replace `emu` with `emu-mk`.
 The model is in `build/grhsim-compile/model/`.
 
+For Kunminghu V3 FIRRTL containing `Verification` and `Verification.Assert`
+blocks, pass `--firrtl-layer Verification.Assert` to GRHSIM to include
+both the assertions and the parent layer's performance counters. Repeat
+`--firrtl-layer` for additional paths. The DiffTest adapter with layer
+support accepts the same paths as a space-separated list in
+`GRHSIM_FIRRTL_LAYERS`. Leave it unset for designs without layers.
+
 ### XiangShan SystemVerilog
 
 GRHSIM can also compile the split SystemVerilog files from XiangShan's
