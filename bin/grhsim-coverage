@@ -146,7 +146,10 @@ def main():
     print(f"observed {len(arcs)} distinct state changes")
     if args.annotate or args.html or args.json:
         sys.dont_write_bytecode = True
-        from grhsim_report import render
+        if __package__:
+            from .grhsim_report import render
+        else:
+            from grhsim_report import render
         render(args, counts, lines, states, arcs, targets, unexpected, gaps)
     if args.merge:
         with args.merge.open("w", encoding="utf-8") as out:
@@ -157,8 +160,12 @@ def main():
         write_lcov(args.lcov, lines, branches)
 
 
-if __name__ == "__main__":
+def entrypoint():
     try:
         main()
     except (OSError, ValueError) as error:
         sys.exit(f"grhsim-coverage: {error}")
+
+
+if __name__ == "__main__":
+    entrypoint()

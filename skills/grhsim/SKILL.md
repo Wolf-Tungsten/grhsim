@@ -7,15 +7,22 @@ description: Generate and run GRHSIM C++ models from FIRRTL, SystemVerilog or Ve
 
 ## Identify the workflow
 
-- Resolve the launcher with `command -v grhsim`. Use the checkout containing
-  that launcher's `bin/` directory. Check `grhsim --version` and `grhsim --help`.
+- Resolve the launcher with `command -v grhsim`. Check `grhsim --version`
+  and `grhsim --help`. Use `grhsim --skill-path` to locate this file for
+  the active installation. Resolve guide links relative to this file.
   If the environment is missing, follow [installation](../../README.md#1-install).
 - Look for the project's existing simulation target, top, source list,
   defines, testbench, expected result and working directory. Reuse them.
   For an existing GRHSIM coverage file, skip generation and go straight to review.
-- To check the installation, run `make example` in the checkout. Expect
-  totals 0, 3, 10 and 4. Use `make example-debug` for an FST and coverage
-  reports in `build/debug/`.
+- In a source checkout, run `make example` and `make example-debug` to
+  check simulation, waveforms and coverage. With a wheel, use the bundled
+  examples in a fresh writable directory and follow the steps below.
+  The accumulator testbench should print totals 0, 3, 10 and 4.
+
+```sh
+skill=$(grhsim --skill-path)
+cp -R "$(dirname "$skill")/../../example" .
+```
 
 ## Build and run
 
@@ -42,6 +49,10 @@ and guest counts before comparing throughput.
 ## Observe a failure
 
 - For [waveforms](../../docs/waveform.md), start with a short window.
+  For both source and wheel installs, use `grhsim --cflags` when compiling
+  and put `grhsim --ldflags` after the model archive when linking.
+  Both use system zlib (`zlib1g-dev` on Ubuntu).
+  See the [standalone Makefile](../../docs/waveform.md#standalone-makefile).
   Use `--trace-fst` for ports and state, `--trace-level default` for named
   internals or `--trace-level all` for private names too. Quote
   `--trace-match 'adder.*'` paths below the top. Dump after evaluation
@@ -60,7 +71,7 @@ and guest counts before comparing throughput.
 
 ```sh
 grhsim-coverage --json coverage.json run.dat
-jq '.files[] | select(.uncovered_lines | length > 0) | {path, uncovered_lines}' coverage.json
+python3 -c 'import json; print([f["path"] for f in json.load(open("coverage.json"))["files"] if f["uncovered_lines"]])'
 ```
 
 Merge only runs of the same model by passing multiple input files.

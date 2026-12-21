@@ -11,7 +11,7 @@ We used Clang 22.1.2, JDK 17 and Mill 0.12.3. On x86-64 Ubuntu 24.04,
 install the extra packages and select JDK 17.
 
 ```sh
-sudo apt install -y openjdk-17-jdk-headless curl time libzstd-dev
+sudo apt install -y openjdk-17-jdk-headless curl time zlib1g-dev libzstd-dev
 export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
 export PATH="$JAVA_HOME/bin:$PATH"
 ```
@@ -31,22 +31,23 @@ export PATH="$GRHSIM_HOME/build/tools:$PATH"
 ## 2. Check out XiangShan and its matching submodules
 
 Use a fresh directory to avoid reusing RTL or object files from another
-simulator. This release pins Wolvrix `9dfed1e821` and supports both mixed
+simulator. This release pins Wolvrix `1fd0d45065` and supports both mixed
 FIRRTL + SV and split SystemVerilog inputs with the XiangShan revision below.
 
 ```sh
 cd "$GRHSIM_HOME/.."
 git clone --branch dev-kmhv2sting-grhsim https://github.com/OpenXiangShan/XiangShan.git
 cd XiangShan
-git checkout 0f51e933b8
+git checkout eaa88064bf
 export NOOP_HOME="$PWD"
 make init
 git submodule status difftest ready-to-run
 mill -i --version
-grhsim --fst-library
+grhsim --cflags
+grhsim --ldflags
 ```
 
-Check for DiffTest `6ab4b4c803` and `ready-to-run` `05f8ea68`.
+Check for DiffTest `bb58135d6c` and `ready-to-run` `05f8ea68`.
 Keep these revisions together so the emulator and NEMU agree on the
 checkpoint interface. Run the remaining commands from `$NOOP_HOME`.
 

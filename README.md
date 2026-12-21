@@ -7,6 +7,33 @@ mixed FIRRTL, SystemVerilog and Verilog designs into two-state C++20 models.
 
 ## 1. Install
 
+### Install a prebuilt wheel
+
+For the x86-64 Ubuntu 22.04 test image with CPython 3.10, pip, GNU Make,
+Clang 22.1.8 and `zlib1g-dev`, install the wheel directly from its directory.
+
+```sh
+python3 -m pip install ./grhsim-*.whl
+grhsim --version
+grhsim-coverage --help
+```
+
+Both commands use the installed package. The wheel includes private Wolvrix
+bindings, `fstapi.h` and the libfst static archive. The test image provides
+system zlib, so no additional apt packages are needed. On other Ubuntu
+hosts, install `zlib1g-dev` before building waveform support. To record an FST
+waveform without a source checkout, use the
+[standalone Makefile](docs/waveform.md#standalone-makefile).
+
+The wheel includes the [GRHSIM skill](skills/grhsim/SKILL.md) and its
+reference guides. Run `grhsim --skill-path` to get the installed file path
+and give it to your coding agent. To read it directly, run
+`cat "$(grhsim --skill-path)"`.
+
+See the [wheel build and release guide](python-wheel/README.md) for maintainer instructions.
+
+### Build from source without Docker
+
 The standalone example needs a C++20 compiler, CMake 3.26 or newer,
 Python 3.9 or newer and the development libraries below. We tested
 x86-64 Ubuntu 24.04 LTS with Clang 22.1.2, CMake 3.28.3 and Python 3.12.3.
@@ -57,6 +84,12 @@ The launcher selects its own Python environment. Keep `bin/`, `build/`, `skills/
 and `wolvrix/` together. For new shells, repeat the exports or put them
 in your shell profile with the absolute checkout path in `GRHSIM_HOME`.
 After updating the checkout, rerun `./install.sh` to rebuild its dependencies.
+
+### Query waveform build flags
+
+Both installations support the same [waveform Makefile](docs/waveform.md#standalone-makefile).
+Use `grhsim --cflags` to compile the model and `grhsim --ldflags` after
+the model archive when linking. Both installations link system zlib (`-lz`).
 
 ## 2. Quick start
 

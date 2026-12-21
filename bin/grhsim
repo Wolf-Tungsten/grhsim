@@ -1,5 +1,5 @@
 #!/usr/bin/env -S python3 -I
-"""Generate a GRHSIM C++ model from FIRRTL, SystemVerilog and Verilog sources."""
+"""High-performance RTL simulator for large-scale designs."""
 
 import argparse
 import json
@@ -11,6 +11,8 @@ import sys
 import tempfile
 
 LANGUAGES = {".fir": "firrtl", ".firrtl": "firrtl", ".v": "sv", ".sv": "sv"}
+HERE = Path(__file__).resolve().parent
+SKILL = (HERE if __package__ else HERE.parent) / "skills/grhsim/SKILL.md"
 
 
 def use_release_python():
@@ -77,13 +79,12 @@ def read_inputs(arguments, base, sources, flags, includes, stack=()):
             sources.append({"language": language, "path": str(path)})
 
 
-def argument_parser(wolvrix_version=None):
-    skill = Path(__file__).resolve().parents[1] / "skills/grhsim/SKILL.md"
-
+def argument_parser(version_text=None):
     parser = argparse.ArgumentParser(
         prog="grhsim", allow_abbrev=False, description=__doc__,
         usage="%(prog)s [--cc] [--trace-fst | --trace-all | --trace-match GLOB] [--coverage] "
-              "[--snapshot] --top-module TOP [--Mdir DIR] [input options] FILE ...",
+              "[--snapshot] --top-module TOP [--Mdir DIR] [input options] FILE ...\n"
+              "       %(prog)s (--cflags | --ldflags | --fst-include | --fst-library | --skill-path)",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=f"""inputs:
   FILE              .fir, .firrtl, .sv or .v, in any combination
@@ -97,8 +98,8 @@ example:
   grhsim --cc --top-module SimTop --Mdir obj_dir SimTop.fir SimJTAG.v +define+DIFFTEST
 
 AI agent instructions (read the GRHSIM skill):
-  {skill}""")
-    parser.add_argument("--version", action="version", version=f"grhsim (Wolvrix {wolvrix_version})")
+  {SKILL}""")
+    parser.add_argument("--version", action="version", version=version_text)
     parser.add_argument("--cc", action="store_true", help="emit C++ and a Makefile (default)")
     parser.add_argument("--trace-fst", action="store_true", help="emit on-demand FST waveform support")
     parser.add_argument("--trace-level", choices=("state-only", "default", "all"),
@@ -118,18 +119,51 @@ AI agent instructions (read the GRHSIM skill):
     parser.add_argument("--snapshot", action="store_true", help="emit model save and restore methods")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--top-module", metavar="TOP", help="top-level module")
-    mode.add_argument("--fst-include", action="store_true", help="print the libfst include directory and exit")
-    mode.add_argument("--fst-library", action="store_true", help="print the libfst archive path and exit")
+    for query, description in (
+        ("--skill-path", "GRHSIM SKILL.md path"),
+        ("--fst-include", "libfst include directory"),
+        ("--fst-library", "libfst archive path"),
+        ("--cflags", "include flags for FST waveform support"),
+        ("--ldflags", "FST and zlib link flags to place after the model archive"),
+    ):
+        mode.add_argument(query, action="store_const", dest="query", const=query,
+                          help=f"print the {description} and exit")
     parser.add_argument("--Mdir", dest="output", type=Path, default=Path("obj_dir"), metavar="DIR",
                         help="model output directory (default: obj_dir)")
     return parser
 
 
+def query_installation(query):
+    def require_file(path):
+        if not path.is_file():
+            raise ValueError(f"missing {path}. Reinstall GRHSIM")
+        return path
+
+    if query == "--skill-path":
+        return require_file(SKILL)
+    if query in ("--fst-include", "--cflags"):
+        include = HERE / "include" if __package__ else HERE.parent / "wolvrix/external/libfst/src"
+        require_file(include / "fstapi.h")
+        return include if query == "--fst-include" else shlex.quote(f"-I{include}")
+
+    lib = HERE / "lib" if __package__ else HERE.parent / "build/wolvrix"
+    fst = require_file(lib / "libwolvrix-libfst.a")
+    if query == "--fst-library":
+        return fst
+    return shlex.join([str(fst), "-lz"])
+
+
 def parse_args():
     from importlib.metadata import version
 
-    parser = argument_parser(version("wolvrix"))
+    parser = argument_parser(f"grhsim {version('grhsim')}" if __package__
+                             else f"grhsim (Wolvrix {version('wolvrix')})")
     args, inputs = parser.parse_known_args()
+    if args.query:
+        if len(sys.argv) != 2:
+            parser.error(f"use {args.query} alone")
+        print(query_installation(args.query))
+        sys.exit(0)
     kinds = [kind for kind in ("line", "branch", "fsm")
              if args.coverage or getattr(args, "coverage_" + kind) or (kind == "fsm" and args.fsm)]
     for key in ("NETS", "HIDE_UNDERSCORE", "COVERAGE", "FSMS", "COVERAGE_MODULES", "BINDINGS", "DEEP_TRACE", "HISTORY"):
@@ -171,16 +205,6 @@ def parse_args():
                 parser.error("expected distinct unsigned 64-bit FSM states")
             specs[path] = ",".join(map(str, values))
         os.environ["WOLVRIX_GRHSIM_FSMS"] = "\n".join(f"{k}={v}" for k, v in specs.items())
-    if args.fst_include or args.fst_library:
-        if inputs or args.cc or args.trace_fst or args.snapshot or kinds:
-            parser.error("use --fst-include or --fst-library alone")
-        root = Path(__file__).resolve().parents[1]
-        path = root / ("wolvrix/external/libfst/src/fstapi.h" if args.fst_include
-                       else "build/wolvrix/libwolvrix-libfst.a")
-        if not path.is_file():
-            parser.error(f"missing {path}. Run {root / 'install.sh'}")
-        print(path.parent if args.fst_include else path)
-        sys.exit(0)
     if args.trace_fst:
         os.environ["WOLVRIX_GRHSIM_WAVEFORM"] = "1"
     if args.snapshot:
@@ -284,10 +308,14 @@ def main():
     if sys.argv[1:] in (["-h"], ["--help"]):
         argument_parser().print_help()
         return
-    use_release_python()
-    import wolvrix
-
+    if not __package__:
+        use_release_python()
     top, output, request = parse_args()
+    if __package__:
+        from . import wolvrix
+    else:
+        import wolvrix
+
     output.mkdir(parents=True, exist_ok=True)
     previous = previous_sources(output, top)
     with tempfile.TemporaryDirectory(dir=output, prefix=".grhsim-") as work:
@@ -364,7 +392,7 @@ def main():
     print(f"grhsim: generated {output / manifest['header']} and {output / 'Makefile'}")
 
 
-if __name__ == "__main__":
+def entrypoint():
     try:
         main()
     except (ImportError, OSError, RuntimeError, ValueError) as error:
@@ -372,3 +400,7 @@ if __name__ == "__main__":
             # The session already printed the source diagnostics.
             sys.exit("grhsim: generation failed")
         sys.exit(f"grhsim: {error}")
+
+
+if __name__ == "__main__":
+    entrypoint()

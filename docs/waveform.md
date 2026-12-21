@@ -8,15 +8,58 @@ running it. For a first look inside a large design, start with
 
 ## Try the accumulator
 
-After [installation](../README.md#1-install), run the mixed FIRRTL and
-SystemVerilog example from the release checkout.
+### Standalone Makefile
+
+After [installing GRHSIM](../README.md#1-install), put `grhsim` on `PATH`.
+Save the following as `Makefile` in an empty writable directory. Keep the
+tabs before each recipe command. Both installations supply the example
+RTL and testbench. The wheel needs no source checkout. Both installations
+use system zlib. On Ubuntu, install `zlib1g-dev` if needed. The GRHSIM test
+image already includes it.
+
+```makefile
+FST_CPPFLAGS := $(shell grhsim --cflags)
+FST_LDLIBS := $(shell grhsim --ldflags)
+EX := $(shell dirname "$$(grhsim --skill-path)")/../../example
+
+.PHONY: wave
+wave:
+	grhsim --top-module Accumulator --Mdir obj --trace-match 'adder.*' --coverage \
+		"$(EX)/Accumulator.fir" "$(EX)/Adder.sv"
+	$(MAKE) -C obj CPPFLAGS="$(FST_CPPFLAGS)"
+	clang++ -std=c++20 -Iobj $(FST_CPPFLAGS) "$(EX)/debug.cpp" \
+		obj/libgrhsim_Accumulator.a $(FST_LDLIBS) -o obj/sim
+	./obj/sim
+```
+
+Run `make wave`. The testbench writes `accumulator.fst` and `coverage.dat`
+in the current directory.
+
+For your own design, replace the example inputs, top name, model archive
+and testbench. Use `--trace-fst` for ports and state or choose a matching
+signal pattern. Keep `--coverage` if your testbench calls `write_coverage()`.
+
+Use `grhsim --cflags` for the include path to `fstapi.h`. Keep the C++20
+compiler options for your testbench. Place `grhsim --ldflags` **after**
+the model archive so the linker sees libfst before its zlib dependency.
+Both installations return the absolute path to their libfst archive followed by `-lz`.
+
+For build systems that need individual paths, `grhsim --fst-include`
+prints the header directory and `grhsim --fst-library` prints the libfst
+archive path. Run each query separately.
+
+### From a source checkout
 
 ```sh
 cd "$GRHSIM_HOME"
 make example-debug
 ```
 
-Open `build/debug/accumulator.fst` in an FST viewer such as GTKWave.
+The checkout example writes `build/debug/accumulator.fst`.
+
+### Inspect the waveform
+
+Open the generated FST file in a viewer such as GTKWave.
 Add `clock`, `reset`, `data` and `total` under `Accumulator`, then add
 `Accumulator.nets.adder.sum`. The [testbench](../example/debug.cpp)
 drives 3 on `data` and samples every half cycle. Compare the registered
@@ -98,7 +141,8 @@ model guide with the model generated above.
 
 ```sh
 make -f run.mk -j4 MODEL=build/wave TB=wave.cpp \
-    CPPFLAGS="-I$(grhsim --fst-include)" LDLIBS="$(grhsim --fst-library) -lz"
+    CPPFLAGS="$(grhsim --cflags)" \
+    LDLIBS="$(grhsim --ldflags)"
 ```
 
 For [coverage](coverage.md#control-collection-from-c) or history tracking,
@@ -134,7 +178,8 @@ int main() {
 grhsim --trace-fst --top-module Accumulator --Mdir build/trace \
     example/Accumulator.fir example/Adder.sv
 make -f run.mk -j4 MODEL=build/trace TB=trace.cpp \
-    CPPFLAGS="-I$(grhsim --fst-include)" LDLIBS="$(grhsim --fst-library) -lz"
+    CPPFLAGS="$(grhsim --cflags)" \
+    LDLIBS="$(grhsim --ldflags)"
 ```
 
 Open `build/accumulator.fst` in an FST viewer. Each call to

@@ -20,6 +20,8 @@ py_install: submodules
 	"$(VENV)/bin/python" -I -c 'import wolvrix; wolvrix.Session().close()'
 	@bin/grhsim --fst-include
 	@bin/grhsim --fst-library
+	@bin/grhsim --cflags
+	@bin/grhsim --ldflags
 	@echo 'Activate with: source "$(abspath $(VENV))/bin/activate"'
 
 submodules:
@@ -29,7 +31,7 @@ EXAMPLE_DIR ?= build/example
 
 .PHONY: example
 example:
-	bin/grhsim --cc --top-module Accumulator --Mdir "$(EXAMPLE_DIR)" \
+	$(GRHSIM_BIN) --cc --top-module Accumulator --Mdir "$(EXAMPLE_DIR)" \
 		example/Accumulator.fir example/Adder.sv
 	$(MAKE) -C "$(EXAMPLE_DIR)"
 	$(CXX) -std=c++20 -I"$(EXAMPLE_DIR)" example/tb.cpp \
@@ -37,16 +39,17 @@ example:
 	"$(EXAMPLE_DIR)/sim"
 
 GRHSIM_BIN ?= $(CURDIR)/bin/grhsim
+GRHSIM_COVERAGE_BIN ?= $(CURDIR)/bin/grhsim-coverage
 DEBUG_DIR ?= build/debug
 .PHONY: example-debug
 example-debug:
 	$(GRHSIM_BIN) --top-module Accumulator --Mdir "$(DEBUG_DIR)" --trace-match 'adder.*' \
 		--coverage --fsm value=0,3,6,9 example/Accumulator.fir example/Adder.sv
-	$(MAKE) -C "$(DEBUG_DIR)" CPPFLAGS="-I$$($(GRHSIM_BIN) --fst-include)"
+	$(MAKE) -C "$(DEBUG_DIR)" CPPFLAGS="$$($(GRHSIM_BIN) --cflags)"
 	$(CXX) -std=c++20 -I"$(DEBUG_DIR)" example/debug.cpp "$(DEBUG_DIR)/libgrhsim_Accumulator.a" \
-		"$$($(GRHSIM_BIN) --fst-library)" -lz -o "$(DEBUG_DIR)/sim"
+		$(shell $(GRHSIM_BIN) --ldflags) -o "$(DEBUG_DIR)/sim"
 	cd "$(DEBUG_DIR)" && ./sim
-	bin/grhsim-coverage --missing --expect-arc value=0,3 --expect-arc value=3,6 \
+	$(GRHSIM_COVERAGE_BIN) --missing --expect-arc value=0,3 --expect-arc value=3,6 \
 		--expect-arc value=6,9 --json "$(DEBUG_DIR)/coverage.json" --lcov "$(DEBUG_DIR)/coverage.info" \
 		--annotate "$(DEBUG_DIR)/annotated" --annotate-all --html "$(DEBUG_DIR)/html" "$(DEBUG_DIR)/coverage.dat"
 

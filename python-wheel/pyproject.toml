@@ -1,0 +1,23 @@
+[build-system]
+requires = ["scikit-build-core>=0.10,<0.12"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "grhsim"
+version = "0.1.0"
+description = "High-performance RTL simulator for large-scale designs"
+requires-python = ">=3.10"
+license = {file = "../LICENSE"}
+
+[project.scripts]
+grhsim = "grhsim.cli:entrypoint"
+grhsim-coverage = "grhsim.coverage:entrypoint"
+
+[tool.scikit-build]
+cmake.source-dir = "../wolvrix"
+cmake.define.CMAKE_PROJECT_wolvrix_INCLUDE = "../python-wheel/wheel.cmake"
+cmake.define.WOLVRIX_ENABLE_MT_KAHYPAR = "OFF"
+build.targets = ["wolvrix_python", "wolvrix-libfst"]
+build-dir = "../build/wheel/native-clang22"
+wheel.packages = ["grhsim"]
+install.components = ["grhsim"]
