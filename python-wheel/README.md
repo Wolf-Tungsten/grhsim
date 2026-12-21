@@ -42,3 +42,39 @@ Run these targets from `python-wheel/`.
 
 For standalone audits and installation tests, set `WHEEL_DIR` to select
 a different input directory.
+
+## Publish a GitHub release
+
+Run from `python-wheel/` on the maintainer's machine. Publishing requires
+Python 3.11+ for TOML support and GitHub CLI authenticated to github.com
+with write access to `Wolf-Tungsten/grhsim`. Use `gh auth login` or supply
+`GH_TOKEN` through the environment. A fine-grained token needs Contents
+read and write access. Keep credentials out of the checkout.
+
+Set `project.version` in `pyproject.toml` to a new stable X.Y.Z version.
+Commit and push the Wolvrix revision first, then push the release commit to
+`main`. Start from a clean checkout with the local Docker base image available.
+
+```sh
+make publish-check
+make publish
+```
+
+- `make publish-check` only reads Git and GitHub state. It checks the
+  branch, clean tree, remote commit, permissions, version availability and
+  Wolvrix pin. It does not build, push commits or create a release.
+- `make publish` runs those checks and `make release`, verifies the exact
+  versioned wheel against the audit report and prepares three files under
+  `build/wheel/publish/vX.Y.Z/`. It uploads the wheel, `wheel-audit.json`
+  and `SHA256SUMS` to a draft. After verifying GitHub's SHA-256 digests,
+  it publishes the release and checks the tag against the original commit.
+- `make publish-draft` performs the same build and upload but stops at the
+  verified draft. Use this **instead of** `make publish` for manual review.
+  Publish the reviewed draft in GitHub.
+- `make test-publish` runs offline tests of the publication safeguards.
+
+Existing tags, releases and drafts block publication. If a network or
+verification step fails, inspect the release on GitHub before retrying.
+A partial draft may remain. Check its target and attachments, then finish
+it manually or discard the unpublished draft before rerunning. Use a new
+version for corrections to a published release.

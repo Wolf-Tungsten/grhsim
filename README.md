@@ -9,17 +9,23 @@ mixed FIRRTL, SystemVerilog and Verilog designs into two-state C++20 models.
 
 ### Install a prebuilt wheel
 
-For the x86-64 Ubuntu 22.04 test image with CPython 3.10, pip, GNU Make,
-Clang 22.1.8 and `zlib1g-dev`, install the wheel directly from its directory.
+Download a wheel from [GitHub Releases](https://github.com/Wolf-Tungsten/grhsim/releases/latest)
+or install v0.1.0 directly in a CPython 3.10 environment on x86-64 Linux
+with glibc 2.35 or newer. We test on Ubuntu 22.04 with Clang 22.1.8,
+GNU Make and `zlib1g-dev`.
 
 ```sh
-python3 -m pip install ./grhsim-*.whl
+python3 -m pip install https://github.com/Wolf-Tungsten/grhsim/releases/download/v0.1.0/grhsim-0.1.0-cp310-cp310-manylinux_2_35_x86_64.whl
 grhsim --version
 grhsim-coverage --help
 ```
 
-Both commands use the installed package. The wheel includes private Wolvrix
-bindings, `fstapi.h` and the libfst static archive. The test image provides
+For offline installation, download the wheel, `wheel-audit.json` and
+`SHA256SUMS` from the same release. In the download directory, run
+`sha256sum -c SHA256SUMS` and then `python3 -m pip install --no-index ./grhsim-*.whl`.
+
+The wheel includes private Wolvrix bindings, `fstapi.h` and the libfst static
+archive. The test image provides
 system zlib, so no additional apt packages are needed. On other Ubuntu
 hosts, install `zlib1g-dev` before building waveform support. To record an FST
 waveform without a source checkout, use the

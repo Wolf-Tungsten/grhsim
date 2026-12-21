@@ -51,3 +51,10 @@ test-wheel:
 
 release: wheel test-wheel-audit
 	$(MAKE) test-wheel WHEEL_DIR="$(BUILD)/dist"
+
+.PHONY: publish-check publish-draft publish test-publish
+publish-check publish-draft publish:
+	python3 -I publish.py $@
+
+test-publish:
+	python3 -B test_publish.py
