@@ -1,7 +1,8 @@
-"""Source listings and offline HTML for grhsim-coverage. No simulator dependencies."""
+"""JSON, source listings and offline HTML for grhsim-coverage. No simulator dependencies."""
 from collections import Counter, defaultdict
 from contextlib import ExitStack
 from html import escape
+import json
 from pathlib import Path
 
 
@@ -85,15 +86,15 @@ class Source:
     def misses(self, minimum):
         return sorted({line for line, hits in self.lines.items() if hits < minimum}
                       | {line for line, groups in self.groups.items()
-                         if any(h < minimum for arms in groups.values() for _, h in arms)})
+                         if any(h < minimum for arms in groups.values() for _, _, h in arms)})
 
     def details(self, line, minimum, html):
         parts = []
         for (column, instance), arms in sorted(self.groups.get(line, {}).items()):
-            total = sum(h for _, h in arms)
+            total = sum(h for _, _, h in arms)
             label = f'col {column} · {instance}'
             items = []
-            for arm, hits in arms:
+            for _, arm, hits in arms:
                 share = f'{hits/total:.5%}' if total else 'n/a'
                 text = f'{arm}: {hits}/{total} ({share})'
                 items.append(f'<span class="arm {status(hits, minimum)}">{escape(text)}</span>'
@@ -211,10 +212,66 @@ def overview(path, sources, args, lines, arms, states, arcs, targets, unexpected
         print('</ul></details></main></html>', file=out)
 
 
+def write_json(args, sources, lines, arms, states, arcs, targets, unexpected, gaps):
+    minimum = args.annotate_min
+
+    def totals(values, threshold=1):
+        return {'covered': sum(h >= threshold for h in values), 'total': len(values)}
+
+    def state_rows(values):
+        return [{'instance': inst, 'state': state, 'hits': hits}
+                for (inst, state), hits in sorted(values.items())]
+
+    def arc_rows(values):
+        return [{'instance': inst, 'from': a, 'to': b, 'hits': hits}
+                for (inst, a, b), hits in sorted(values.items())]
+
+    report = {
+        'schema_version': 1,
+        'inputs': [str(p) for p in args.reports],
+        'minimum_hits': minimum,
+        'summary': {
+            'lines': totals(lines.values(), minimum),
+            'branches': totals(arms, minimum),
+            'states': totals(states.values()),
+            'target_arcs': totals(targets.values()),
+        },
+        'files': [],
+        'states': state_rows(states),
+        'unexpected_states': state_rows(unexpected),
+        'observed_arcs': arc_rows(arcs),
+        'target_arcs': arc_rows(targets),
+        'unavailable': [
+            {'kind': kind, 'source': source, 'arm': arm, 'instance': inst, 'reason': reason}
+            for kind, source, arm, inst, reason in sorted(gaps)
+        ],
+    }
+    for path, src in sorted(sources.items()):
+        branches = []
+        for line, groups in sorted(src.groups.items()):
+            for (column, instance), group in sorted(groups.items()):
+                total = sum(h for _, _, h in group)
+                for site, arm, hits in sorted(group):
+                    branches.append({
+                        'site': site, 'line': line, 'column': column, 'instance': instance,
+                        'arm': arm, 'hits': hits, 'covered': hits >= minimum,
+                        'probability': hits / total if total else None,
+                    })
+        report['files'].append({
+            'path': path,
+            'uncovered_lines': sorted(n for n, h in src.lines.items() if h < minimum),
+            'line_hits': dict(sorted(src.lines.items())),
+            'branches': branches,
+        })
+    with args.json.open('w', encoding='utf-8') as out:
+        json.dump(report, out, ensure_ascii=False, indent=2)
+        out.write('\n')
+
+
 def render(args, counts, lines, states, arcs, targets, unexpected, gaps):
     sources = {}
     arms = []
-    for (_, kind, source, arm, instance, reason, _), hits in counts.items():
+    for (site, kind, source, arm, instance, reason, _), hits in counts.items():
         if kind.endswith('fsm') or source == '-':
             continue
         path, line, col = source.rsplit(':', 2)
@@ -229,7 +286,7 @@ def render(args, counts, lines, states, arcs, targets, unexpected, gaps):
             if args.html:
                 src.instance_lines[instance][n] += hits
         elif kind == 'branch':
-            src.groups[n][int(col), instance].append((arm, hits))
+            src.groups[n][int(col), instance].append((int(site), arm, hits))
             if args.html:
                 src.instance_arms[instance].append(hits)
             src.arms.append(hits)
@@ -260,7 +317,7 @@ def render(args, counts, lines, states, arcs, targets, unexpected, gaps):
         if p.exists():
             st = p.stat()
             inodes.add((st.st_dev, st.st_ino))
-    for p in outputs + [p for p in (args.merge, args.lcov) if p]:
+    for p in outputs + [p for p in (args.merge, args.lcov, args.json) if p]:
         if p.is_symlink() or p.resolve() in paths or (p.exists() and not p.is_file()):
             raise ValueError(f'conflicting report path {p}')
         paths.add(p.resolve())
@@ -283,3 +340,5 @@ def render(args, counts, lines, states, arcs, targets, unexpected, gaps):
         index = args.html / 'index.html'
         overview(index, files, args, lines, arms, states, arcs, targets, unexpected, gaps)
         print(f'HTML report: {index}')
+    if args.json:
+        write_json(args, sources, lines, arms, states, arcs, targets, unexpected, gaps)

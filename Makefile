@@ -47,7 +47,7 @@ example-debug:
 		"$$($(GRHSIM_BIN) --fst-library)" -lz -o "$(DEBUG_DIR)/sim"
 	cd "$(DEBUG_DIR)" && ./sim
 	bin/grhsim-coverage --missing --expect-arc value=0,3 --expect-arc value=3,6 \
-		--expect-arc value=6,9 --lcov "$(DEBUG_DIR)/coverage.info" \
+		--expect-arc value=6,9 --json "$(DEBUG_DIR)/coverage.json" --lcov "$(DEBUG_DIR)/coverage.info" \
 		--annotate "$(DEBUG_DIR)/annotated" --annotate-all --html "$(DEBUG_DIR)/html" "$(DEBUG_DIR)/coverage.dat"
 
 COVERAGE_TEST_DIR ?= build/coverage-tests

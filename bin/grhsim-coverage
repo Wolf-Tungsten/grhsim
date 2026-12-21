@@ -82,6 +82,7 @@ def main():
     parser.add_argument("--annotate-min", type=int, default=1, metavar="N",
                         help="minimum hits for covered lines and branch arms (default: 1)")
     parser.add_argument("--html", type=Path, metavar="DIR", help="write an offline report at DIR/index.html")
+    parser.add_argument("--json", type=Path, metavar="FILE", help="write JSON coverage with uncovered lines by file")
     parser.add_argument("--merge", type=Path, help="write combined TSV")
     parser.add_argument("--lcov", type=Path, help="write line and branch records for LCOV")
     parser.add_argument("--missing", action="store_true", help="list uncovered points")
@@ -92,7 +93,7 @@ def main():
         parser.error("--annotate-all requires --annotate DIR")
     if args.annotate_min < 1:
         parser.error("--annotate-min must be positive")
-    paths = args.reports + [p for p in (args.merge, args.lcov) if p]
+    paths = args.reports + [p for p in (args.merge, args.lcov, args.json) if p]
     for i, path in enumerate(paths):
         if any(path.resolve() == p.resolve() or (path.exists() and p.exists() and path.samefile(p))
                for p in paths[:i]):
@@ -143,7 +144,7 @@ def main():
     if targets:
         summary("target arcs", targets, args.missing)
     print(f"observed {len(arcs)} distinct state changes")
-    if args.annotate or args.html:
+    if args.annotate or args.html or args.json:
         sys.dont_write_bytecode = True
         from grhsim_report import render
         render(args, counts, lines, states, arcs, targets, unexpected, gaps)

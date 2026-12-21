@@ -1,4 +1,5 @@
 """End-to-end checks of the installed command-line interface."""
+import json
 from pathlib import Path
 import subprocess
 import tempfile
@@ -79,7 +80,13 @@ class ReportTest(unittest.TestCase):
         self.save(rows)
         self.save(rows, self.root / "legacy.tsv")
         self.report("--html", "web", "--merge", "merged.dat", "--lcov", "c.info",
-                    "--expect-arc", "u.phase=1,0", "legacy.tsv")
+                    "--json", "out.json", "--expect-arc", "u.phase=1,0", "legacy.tsv")
+        data = json.loads((self.root / "out.json").read_text())
+        self.assertEqual(data["files"][0]["line_hits"], {"2": 8})
+        self.assertEqual(data["states"][0]["hits"], 2)
+        self.assertEqual(data["unexpected_states"], [{"instance": "u.phase", "state": 2, "hits": 2}])
+        self.assertEqual(data["observed_arcs"], [{"instance": "u.phase", "from": 0, "to": 1, "hits": 2}])
+        self.assertEqual(data["target_arcs"], [{"instance": "u.phase", "from": 1, "to": 0, "hits": 0}])
         index = (self.root / "web/index.html").read_text()
         for label in ("0/1 (0.00%)", "Unexpected states", "lost &lt;state&gt;", "Incomplete coverage"):
             self.assertIn(label, index)
@@ -101,6 +108,41 @@ class ReportTest(unittest.TestCase):
         self.assertEqual({f.read_text().strip().split()[-1] for f in copies}, {"0", "1"})
         self.assertIn("Top.fir", (self.root / "web/index.html").read_text())
 
+    def test_json_without_sources(self):
+        self.save(self.records + [
+            (7, "line", "other/Core.sv:12:2", "-", "u2", "-", "-", 0),
+            (8, "line", "other/Core.sv:3:1", "-", "u2", "-", "-", 0),
+            (9, "unavailable-line", "other/Core.sv:9:1", "-", "u2", "DPI", "-", 0),
+        ])
+        self.rtl.unlink()
+        self.report("--json", "report.json", "--annotate-min", "2")
+        data = json.loads((self.root / "report.json").read_text())
+        self.assertEqual(data["schema_version"], 1)
+        self.assertEqual(data["minimum_hits"], 2)
+        self.assertEqual(data["summary"]["lines"], {"covered": 1, "total": 4})
+        self.assertEqual(data["summary"]["branches"], {"covered": 1, "total": 4})
+        core, full, other = data["files"]
+        self.assertEqual(core["path"], "Core.sv")
+        self.assertEqual(core["line_hits"], {"2": 4})
+        self.assertEqual(core["uncovered_lines"], [])
+        self.assertEqual(full["uncovered_lines"], [1])
+        self.assertEqual(other["path"], "other/Core.sv")
+        self.assertEqual(other["uncovered_lines"], [3, 12])
+        self.assertEqual(data["unavailable"][0]["reason"], "DPI")
+        self.assertIsNone(core["branches"][0]["probability"])
+        self.assertEqual(core["branches"][2], {
+            "site": 4, "line": 2, "column": 1, "instance": "u1",
+            "arm": "true", "hits": 1, "covered": False, "probability": 0.25,
+        })
+
+    def test_json_paths(self):
+        self.save(self.records)
+        for path in ("run.dat", "Core.sv", "web/index.html", "merged.dat", "c.info",
+                     "txt/Core_annotated.sv"):
+            self.report("--json", path, "--html", "web", "--annotate", "txt",
+                        "--merge", "merged.dat", "--lcov", "c.info", fail=True)
+        self.assertFalse((self.root / "web").exists())
+
     def test_bad_paths(self):
         self.save(self.records)
         self.report("--annotate-all", fail=True)
@@ -117,7 +159,12 @@ class ReportTest(unittest.TestCase):
     def test_fsm_only(self):
         self.save([(0, "fsm", "-", "-", "state", 0, "-", 1),
                    (0, "fsm", "-", "-", "state", 1, "-", 0)])
-        self.report("--html", "fsm", "--expect-arc", "state=0,1")
+        self.report("--html", "fsm", "--json", "fsm.json", "--expect-arc", "state=0,1")
+        data = json.loads((self.root / "fsm.json").read_text())
+        self.assertEqual(data["files"], [])
+        self.assertEqual(data["minimum_hits"], 1)
+        self.assertEqual(data["summary"]["states"], {"covered": 1, "total": 2})
+        self.assertEqual(data["summary"]["target_arcs"], {"covered": 0, "total": 1})
         index = (self.root / "fsm/index.html").read_text()
         self.assertIn("1/2 (50.00%)", index)
         self.assertIn("0/1 (0.00%)", index)
