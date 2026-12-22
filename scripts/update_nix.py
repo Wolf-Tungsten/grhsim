@@ -1,13 +1,19 @@
 #!/usr/bin/env python3
 import argparse
 import base64
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import shutil
+import stat
+import struct
 import subprocess
 import sys
+import tarfile
 import tempfile
+import urllib.request
 
 
 def run(*args, cwd=None):
@@ -26,7 +32,84 @@ def github(url):
     return match.groups()
 
 
+def nar_hash(path):
+    """Hash the NAR serialization, including executable bits and symlink targets."""
+    digest = hashlib.sha256()
+
+    def string(value):
+        digest.update(struct.pack("<Q", len(value)))
+        digest.update(value)
+        digest.update(b"\0" * (-len(value) % 8))
+
+    def node(path):
+        string(b"(")
+        string(b"type")
+        if path.is_symlink():
+            string(b"symlink")
+            string(b"target")
+            string(os.fsencode(os.readlink(path)))
+        elif path.is_dir():
+            string(b"directory")
+            for child in sorted(path.iterdir(), key=lambda p: os.fsencode(p.name)):
+                string(b"entry")
+                string(b"(")
+                string(b"name")
+                string(os.fsencode(child.name))
+                string(b"node")
+                node(child)
+                string(b")")
+        elif path.is_file():
+            string(b"regular")
+            info = path.stat()
+            if info.st_mode & stat.S_IXUSR:
+                string(b"executable")
+                string(b"")
+            string(b"contents")
+            digest.update(struct.pack("<Q", info.st_size))
+            with path.open("rb") as stream:
+                for block in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(block)
+            digest.update(b"\0" * (-info.st_size % 8))
+        else:
+            raise ValueError(f"unsupported NAR file type: {path}")
+        string(b")")
+
+    string(b"nix-archive-1")
+    node(path)
+    return "sha256-" + base64.b64encode(digest.digest()).decode()
+
+
+def prefetch_python(url, expected_sha256=None):
+    if not hasattr(tarfile, "data_filter"):
+        raise ValueError(
+            "archive prefetching without Nix requires Python with tarfile.data_filter (3.12+)"
+        )
+    with (
+        tempfile.TemporaryFile() as download,
+        tempfile.TemporaryDirectory() as directory,
+    ):
+        request = urllib.request.Request(url, headers={"User-Agent": "grhsim-update-nix"})
+        digest = hashlib.sha256()
+        with urllib.request.urlopen(request, timeout=120) as response:
+            for block in iter(lambda: response.read(1024 * 1024), b""):
+                download.write(block)
+                digest.update(block)
+        if expected_sha256 and digest.hexdigest() != expected_sha256.lower():
+            raise ValueError(f"archive SHA256 does not match wheel.cmake: {url}")
+        download.seek(0)
+        with tarfile.open(fileobj=download) as archive:
+            archive.extractall(directory, filter="data")
+        root = Path(directory)
+        entries = list(root.iterdir())
+        # Match prefetch-file --unpack / fetchFromGitHub's single-root stripping.
+        if len(entries) == 1 and entries[0].is_dir() and not entries[0].is_symlink():
+            root = entries[0]
+        return nar_hash(root)
+
+
 def prefetch(url, expected_sha256=None):
+    if shutil.which("nix") is None:
+        return prefetch_python(url, expected_sha256)
     if expected_sha256:
         # Verify CMake's archive checksum before computing its unpacked NAR hash.
         expected = "sha256-" + base64.b64encode(bytes.fromhex(expected_sha256)).decode()
@@ -125,7 +208,7 @@ def update(root, check):
     lines = ["          # BEGIN GENERATED SOURCES: scripts/update_nix.py"]
     for name, owner, repo, revision, url, checksum in sources:
         print(f"Prefetching {name} ({revision})...", file=sys.stderr)
-        url = url or f"https://github.com/{owner}/{repo}/archive/{revision}.tar.gz"
+        url = url or f"https://codeload.github.com/{owner}/{repo}/tar.gz/{revision}"
         source_hash = prefetch(url, checksum)
         lines.append(f"          {name} = pkgs.fetchFromGitHub {{")
         for key, value in (
@@ -164,7 +247,8 @@ def update(root, check):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
-        description="Update flake.nix sources from Git submodules and wheel.cmake."
+        description="Update flake.nix sources from Git submodules and wheel.cmake.",
+        epilog="When Nix is unavailable, download and hash archives with Python instead.",
     )
     parser.add_argument(
         "--check",
@@ -176,5 +260,5 @@ if __name__ == "__main__":
         sys.exit(update(Path(__file__).resolve().parents[1], args.check))
     except subprocess.CalledProcessError as error:
         sys.exit(f"update-nix: {error.stderr.strip() or error}")
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, tarfile.TarError) as error:
         sys.exit(f"update-nix: {error}")
