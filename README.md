@@ -91,6 +91,50 @@ and `wolvrix/` together. For new shells, repeat the exports or put them
 in your shell profile with the absolute checkout path in `GRHSIM_HOME`.
 After updating the checkout, rerun `./install.sh` to rebuild its dependencies.
 
+### 1.3 Install with Nix
+
+On nix-supported machines, build the package and run the installed tools:
+
+```sh
+nix build
+./result/bin/grhsim --version
+./result/bin/grhsim-coverage --help
+```
+
+To use in a devshell, add the input:
+
+```nix
+grhsim = {
+  url = "github:Wolf-Tungsten/grhsim";
+  inputs.nixpkgs.follows = "nixpkgs"; # optional if you already have nixpkgs
+};
+```
+
+and the output:
+
+```nix
+outputs = { nixpkgs, grhsim, ... }:
+  let
+    system = "x86_64-linux";
+  in {
+    devShells.${system}.default = pkgs.mkShell {
+      packages = [
+        grhsim.packages.${system}.default
+      ];
+    };
+  };
+```
+
+Then run `nix develop` or use direnv to enter the shell with `grhsim` on `PATH`.
+
+For developer: after changing the Wolvrix checkout or the dependency
+declarations in `python-wheel/wheel.cmake`, refresh `flake.nix` with:
+
+```sh
+scripts/update_nix.py
+scripts/update_nix.py --check
+```
+
 ## 2. Quick start
 
 In v0.3.0, use [`--threads N`](docs/model.md#simulation-threads) for parallel

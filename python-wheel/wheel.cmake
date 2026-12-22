@@ -7,10 +7,13 @@ FetchContent_Declare(mimalloc
     URL https://codeload.github.com/microsoft/mimalloc/tar.gz/refs/tags/v2.2.4
     URL_HASH SHA256=754a98de5e2912fddbeaf24830f982b4540992f1bab4a0a8796ee118e0752bda)
 # Install only the GRHSIM runtime from the Wolvrix build.
+option(GRHSIM_STATIC_LIBSTDCXX "Bundle libstdc++ in portable Linux wheels" ON)
 function(install_grhsim)
     # Jammy may resolve condition_variable::wait to GLIBCXX_3.4.30 at link time.
-    target_link_options(wolvrix-lib PRIVATE -static-libstdc++)
-    target_link_options(wolvrix_python PRIVATE -static-libstdc++)
+    if(GRHSIM_STATIC_LIBSTDCXX)
+        target_link_options(wolvrix-lib PRIVATE -static-libstdc++)
+        target_link_options(wolvrix_python PRIVATE -static-libstdc++)
+    endif()
     get_filename_component(root "${CMAKE_SOURCE_DIR}" DIRECTORY)
     install(TARGETS wolvrix_python wolvrix-lib LIBRARY DESTINATION grhsim/wolvrix COMPONENT grhsim)
     install(DIRECTORY app/pybind/wolvrix DESTINATION grhsim COMPONENT grhsim
@@ -37,7 +40,9 @@ function(install_grhsim)
         FetchContent_GetProperties(${dep} SOURCE_DIR src)
         install(FILES "${src}/LICENSE" DESTINATION ${licenses}/${dep} COMPONENT grhsim)
     endforeach()
-    install(FILES /usr/share/doc/libstdc++-11-dev/copyright DESTINATION ${licenses}/libstdc++ COMPONENT grhsim)
+    if(GRHSIM_STATIC_LIBSTDCXX)
+        install(FILES /usr/share/doc/libstdc++-11-dev/copyright DESTINATION ${licenses}/libstdc++ COMPONENT grhsim)
+    endif()
     install(DIRECTORY external/slang/LICENSES/ DESTINATION ${licenses}/slang COMPONENT grhsim)
     foreach(codec fastlz lz4)
         file(READ "external/libfst/src/${codec}.c" source LIMIT 4096)
