@@ -10,12 +10,12 @@ mixed FIRRTL, SystemVerilog and Verilog designs into two-state C++20 models.
 ### 1.1 Install a prebuilt wheel
 
 Download a wheel from [GitHub Releases](https://github.com/Wolf-Tungsten/grhsim/releases/latest)
-or install v0.1.0 directly in a CPython 3.10 environment on x86-64 Linux
+or install v0.2.0 directly in a CPython 3.10 environment on x86-64 Linux
 with glibc 2.35 or newer. We test on Ubuntu 22.04 with Clang 22.1.8,
 GNU Make and `zlib1g-dev`.
 
 ```sh
-python3 -m pip install https://github.com/Wolf-Tungsten/grhsim/releases/download/v0.1.0/grhsim-0.1.0-cp310-cp310-manylinux_2_35_x86_64.whl
+python3 -m pip install https://github.com/Wolf-Tungsten/grhsim/releases/download/v0.2.0/grhsim-0.2.0-cp310-cp310-manylinux_2_35_x86_64.whl
 grhsim --version
 grhsim-coverage --help
 ```
@@ -92,6 +92,13 @@ in your shell profile with the absolute checkout path in `GRHSIM_HOME`.
 After updating the checkout, rerun `./install.sh` to rebuild its dependencies.
 
 ## 2. Quick start
+
+Since v0.2.0, pass FIRRTL containing embedded BoringUtils
+`SourceAnnotation` and `SinkAnnotation` records directly to GRHSIM.
+The reader routes each pin from a single source to its sinks through their
+common ancestor. Each endpoint must have a unique instance path. See
+[the wiring example](wolvrix/docs/ingest/firrtl-effects.md#embedded-boringutils-wiring)
+for supported targets and diagnostics.
 
 Simulate an 8-bit accumulator built from two languages.
 [Accumulator.fir](example/Accumulator.fir) defines the top module and a

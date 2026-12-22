@@ -19,6 +19,7 @@ function(install_grhsim)
     install(FILES "${root}/bin/grhsim-coverage" DESTINATION grhsim RENAME coverage.py COMPONENT grhsim)
     install(FILES "${root}/bin/grhsim_report.py" DESTINATION grhsim COMPONENT grhsim)
     install(FILES "${root}/skills/grhsim/SKILL.md" DESTINATION grhsim/skills/grhsim COMPONENT grhsim)
+    install(FILES docs/ingest/firrtl-effects.md DESTINATION grhsim/wolvrix/docs/ingest COMPONENT grhsim)
     install(FILES "${root}/README.md" DESTINATION grhsim COMPONENT grhsim)
     install(FILES "${root}/python-wheel/README.md" DESTINATION grhsim/python-wheel COMPONENT grhsim)
     install(DIRECTORY "${root}/docs" "${root}/example" DESTINATION grhsim COMPONENT grhsim

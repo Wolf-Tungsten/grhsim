@@ -158,8 +158,13 @@ def query_installation(query):
 def parse_args():
     from importlib.metadata import version
 
-    parser = argument_parser(f"grhsim {version('grhsim')}" if __package__
-                             else f"grhsim (Wolvrix {version('wolvrix')})")
+    if __package__:
+        release = version("grhsim")
+    else:
+        # The source checkout supports Python 3.9, before tomllib was available.
+        project = (HERE.parent / "python-wheel/pyproject.toml").read_text(encoding="utf-8")
+        release = re.search(r'^version = "([^"]+)"$', project, re.MULTILINE).group(1)
+    parser = argument_parser(f"grhsim {release}")
     args, inputs = parser.parse_known_args()
     if args.query:
         if len(sys.argv) != 2:

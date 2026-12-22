@@ -6,7 +6,26 @@ test -s /usr/include/zlib.h
 test ! -d /usr/include/c++/12
 python3 -m pip install --no-index "$1"
 python3 -m pip check
-grhsim --version
+test "grhsim $(basename "$1" | cut -d- -f2)" = "$(grhsim --version)"
+cat > Wiring.fir <<'FIRRTL'
+FIRRTL version 6.0.0
+circuit Wiring :%[[
+  {"class":"firrtl.passes.wiring.SourceAnnotation","target":"~|Wiring>x","pin":"signal"},
+  {"class":"firrtl.passes.wiring.SinkAnnotation","target":"~|Child>data","pin":"signal"}
+]]
+  module Child :
+    output y : UInt<8>
+    wire data : UInt<8>
+    invalidate data
+    connect y, data
+  public module Wiring :
+    input x : UInt<8>
+    output y : UInt<8>
+    inst c of Child
+    connect y, c.y
+FIRRTL
+grhsim --cc --top-module Wiring --Mdir build/wiring Wiring.fir
+test -s build/wiring/grhsim_Wiring.hpp
 test "$(grhsim --cflags)" = "-I$(grhsim --fst-include)"
 fst=$(grhsim --fst-library)
 test "$(grhsim --ldflags)" = "$fst -lz"
