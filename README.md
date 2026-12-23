@@ -188,33 +188,42 @@ grhsim-coverage --help
 
 ## 4. Performance
 
-The table shows XiangShan CoreMark throughput in **kHz per process**,
-averaged over two batches of eight concurrent single-threaded simulations.
-Sharing one Ryzen 9 7950X3D CCD models both developers competing for
-compute resources and independent tests running in a batch regression.
+On XiangShan **Kunminghu V3** running two iterations of CoreMark,
+GRHSIM reached **22.045 kHz** with eight threads, **5.35×** Verilator
+5.054's eight-thread rate. Both ran on the same eight physical cores
+of an AMD Ryzen 9 7950X3D with 96 MiB of shared L3 cache.
 
-| Simulator (input) | Baseline | **Large pages** | PGO | PGO + large pages | **PGO + large pages + BOLT** |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| GRHSIM (FIRRTL + SV) | 5.655 | **5.851** | 7.804 | 8.097 | **8.249** |
-| GRHSIM (SV) | 4.571 | **4.715** | 5.848 | 6.054 | **6.144** |
-| GSIM (FIRRTL) | 2.974 | **3.102** | 5.041 | 5.259 | **5.337** |
-| Verilator 5.026 (SV) | 0.992 | **1.008** | 2.216 | 2.274 | **2.567** |
-| Verilator 5.054 (SV) | 1.145 | **1.163** | 2.691 | 2.751 | **2.895** |
+All rates are **kHz per process**, averaged over three runs. For **1T**, each batch runs eight
+single-threaded simulations concurrently. For **8T**, one simulation
+uses all eight cores. Compare simulators at the same thread count.
+The 1T rate includes contention from the other seven processes.
 
-- **Daily RTL iteration — large pages.** Use the baseline executable with
-  large pages enabled. This avoids profile collection and a second build
-  after each RTL change. On CoreMark, GRHSIM reached **1.89×** GSIM's
-  rate with FIRRTL + SV and **4.05×** Verilator 5.054's rate on the same SV input.
-- **Batch regression — PGO + large pages + BOLT.** When many tests share
-  one executable, you can spread the cost of PGO training, recompilation,
-  branch profiling and BOLT optimization across the suite. On CoreMark,
-  GRHSIM reached **1.55×** GSIM's rate with FIRRTL + SV and **2.12×**
-  Verilator 5.054's rate on the same SV input.
+### Large pages, no PGO or BOLT
 
-Speedups use unrounded rates. Timing excludes builds, profiling and
-page warm-up. Profiles came from CoreMark. Both GRHSIM inputs matched
-Verilator's commit trace. GSIM diverged on the first timer read.
+| Simulator | 1T (kHz per process) | 8T (kHz) |
+| --- | ---: | ---: |
+| Verilator 5.054 (SV) | 0.614 | 4.119 |
+| GRHSIM (FIRRTL + SV) | **4.472** | **22.045** |
+| GSIM (FIRRTL) | 1.949 | — |
 
-[Correctness checks and measurement details](docs/benchmarks.md) ·
+In the eight-process batches, GRHSIM delivered **2.30×** GSIM's rate
+and **7.28×** Verilator's rate.
+
+### Large pages with PGO and BOLT
+
+Each simulator used its own CoreMark profiles. The same eight-process
+test gave GRHSIM **1.87×** GSIM's rate.
+
+| Simulator | 1T (kHz per process) |
+| --- | ---: |
+| GRHSIM (FIRRTL + SV) | **5.796** |
+| GSIM (FIRRTL) | 3.099 |
+
+All seven binaries passed NEMU DiffTest and matched the same 445,746
+commit records. GSIM reported one fewer guest cycle and 26 different
+RTL counter values. Timing excludes builds, profiling and page warm-up.
+Means and ratios use unrounded rates.
+
+[Inputs, correctness checks and timing method](docs/benchmarks.md) ·
 [Raw results](benchmarks/coremark.csv) ·
 [Historical build time and memory](docs/benchmarks.md#historical-build-time-and-peak-memory)
