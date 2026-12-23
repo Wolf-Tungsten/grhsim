@@ -18,12 +18,12 @@ Choose one installation method.
 ### 1.1 Install a prebuilt wheel
 
 Download a wheel from [GitHub Releases](https://github.com/Wolf-Tungsten/grhsim/releases/latest)
-or install v0.3.0 directly in a CPython 3.10 environment on x86-64 Linux
+or install v0.3.1 directly in a CPython 3.10 environment on x86-64 Linux
 with glibc 2.35 or newer. We test on Ubuntu 22.04 with Clang 22.1.8,
 GNU Make and `zlib1g-dev`.
 
 ```sh
-python3 -m pip install https://github.com/Wolf-Tungsten/grhsim/releases/download/v0.3.0/grhsim-0.3.0-cp310-cp310-manylinux_2_35_x86_64.whl
+python3 -m pip install https://github.com/Wolf-Tungsten/grhsim/releases/download/v0.3.1/grhsim-0.3.1-cp310-cp310-manylinux_2_35_x86_64.whl
 grhsim --version
 grhsim-coverage --help
 ```
@@ -147,7 +147,7 @@ Both checks require the Wolvrix submodule and network access. The separate
 
 ## 2. Quick start
 
-In v0.3.0, use [`--threads N`](docs/model.md#simulation-threads) for parallel
+Use [`--threads N`](docs/model.md#simulation-threads) for parallel
 simulation and [`--backdoor`](docs/backdoor.md) to read or write
 model state between evaluations. Select FIRRTL verification layers with
 [`--firrtl-layer`](docs/xiangshan.md#kunminghu-v3-with-a-layered-difftest-gateway).
