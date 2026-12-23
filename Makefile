@@ -79,6 +79,17 @@ test-assertions:
 		"$(ASSERT_TEST_DIR)/libgrhsim_Check.a" -o "$(ASSERT_TEST_DIR)/sim"
 	cd "$(ASSERT_TEST_DIR)" && "$(PYTHON)" -I "$(CURDIR)/tests/assertions/check.py"
 
+# Opt-in: the model holds 2 GiB, with extra buffers for backdoor and snapshot tests.
+LARGE_MEM_DIR ?= build/large-memory
+.PHONY: test-large-memory
+test-large-memory:
+	$(GRHSIM_BIN) --cc --top-module Ram --Mdir "$(LARGE_MEM_DIR)" $(LARGE_MEM_FLAGS) \
+		$(if $(filter 1,$(LARGE_MEM_ACCESS)),--backdoor --snapshot) tests/large-memory/Ram.fir
+	$(MAKE) -C "$(LARGE_MEM_DIR)"
+	$(CXX) -std=c++20 -O2 -pthread $(if $(filter 1,$(LARGE_MEM_ACCESS)),-DTEST_ACCESS) -I"$(LARGE_MEM_DIR)" \
+		tests/large-memory/tb.cpp "$(LARGE_MEM_DIR)/libgrhsim_Ram.a" -o "$(LARGE_MEM_DIR)/sim"
+	"$(LARGE_MEM_DIR)/sim"
+
 COVERAGE_TEST_DIR ?= build/coverage-tests
 .PHONY: test-coverage
 test-coverage:

@@ -72,6 +72,20 @@ Examples of skipped constructs include X/Z checks such as `^data !== 1'bx`,
 assertions and actions that read live signals. A skipped check provides
 no runtime protection.
 
+## Large FIRRTL memories
+
+FIRRTL `cmem`, `smem` and `mem` support indexed access to memories whose
+total bit count exceeds the signed 32-bit limit. For example,
+`cmem mem : UInt<64> [268435456]` declares 2 GiB of storage with a 28-bit
+address and 64-bit data ports. Total state width uses a signed 64-bit
+bit count. A packed value or individual access must still fit in a signed
+32-bit bit count.
+
+The generated model allocates dense storage on the host. Allow extra
+memory for snapshots and [whole-array backdoor transfers](backdoor.md).
+Run `make test-large-memory` to exercise the 2 GiB example. Add
+`LARGE_MEM_ACCESS=1` to test both features with about 8 GiB of peak memory.
+
 ## Simulation threads
 
 Pass `--threads N` to generate a model with 1 to 256 simulation threads
