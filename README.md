@@ -7,6 +7,14 @@ mixed FIRRTL, SystemVerilog and Verilog designs into two-state C++20 models.
 
 ## 1. Install
 
+Choose one installation method.
+
+| Method | When to use it |
+| --- | --- |
+| [Prebuilt wheel](#11-install-a-prebuilt-wheel) | Install the release in a compatible Python environment. |
+| [Source checkout](#12-build-from-source) | Build and test local changes to Wolvrix. |
+| [Nix on Linux](#13-build-with-nix-on-linux) | Build with pinned dependencies or run the examples in a development shell. |
+
 ### 1.1 Install a prebuilt wheel
 
 Download a wheel from [GitHub Releases](https://github.com/Wolf-Tungsten/grhsim/releases/latest)
@@ -93,10 +101,13 @@ After updating the checkout, rerun `./install.sh` to rebuild its dependencies.
 
 ### 1.3 Build with Nix on Linux
 
-From the GRHSIM checkout, run the following commands with GNU Make and
-Nix installed. The Make targets enable the Nix command and flakes features.
-Nix fetches pinned dependencies, including Wolvrix, so this build works
-without initializing Git submodules.
+Start in the GRHSIM checkout with GNU Make and Nix installed. The Make
+targets enable `nix-command` and `flakes`. Nix fetches the Wolvrix revision
+pinned in `flake.nix` and ignores local changes in `wolvrix/`. You can skip
+submodule initialization and `./install.sh`.
+
+To build the package, run the following commands. The `result` symlink
+points to the package in the Nix store.
 
 ```sh
 make nix-build
@@ -104,14 +115,19 @@ make nix-build
 ./result/bin/grhsim-coverage --help
 ```
 
-To compile generated models, enter the development shell. It provides the
-packaged tools, Clang, GNU Make and zlib. The example targets automatically
-use the packaged tools inside the shell.
+To run the examples, you can go straight to the development shell.
+It puts GRHSIM, Clang and GNU Make on `PATH` and provides zlib.
 
 ```sh
 make nix-shell
+# Inside the Nix shell
+grhsim --version
 make example example-debug
 ```
+
+Compare the accumulator output with the [expected values](#23-check-the-result).
+The debug example writes a waveform to `build/debug/accumulator.fst` and a
+coverage report to `build/debug/html/index.html`. Run `exit` to leave the shell.
 
 Other flakes can add `inputs.grhsim.url = "github:Wolf-Tungsten/grhsim";`
 and include `grhsim.packages.${system}.default` in their shell packages.
@@ -150,10 +166,11 @@ register that holds the running total. It declares `Adder` as an external
 module. [Adder.sv](example/Adder.sv) supplies the SystemVerilog implementation
 that adds the current input to the register value.
 
-Run the complete example from the checkout.
+Run the complete example from the GRHSIM checkout. If you used
+[Nix](#13-build-with-nix-on-linux), stay in the development shell.
+For a source installation, return to the checkout with `cd "$GRHSIM_HOME"`.
 
 ```sh
-cd "$GRHSIM_HOME"
 make example
 ```
 
