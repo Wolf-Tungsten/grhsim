@@ -26,6 +26,52 @@ accumulator, set `dut.data` and `dut.reset`, drive `dut.clock` low and call
 `dut.eval()`. Drive the clock high, call `dut.eval()` again and read
 `dut.total`.
 
+## Clocked SystemVerilog assertions
+
+GRHSIM checks single-cycle, module-level `assert property` statements on
+one explicit `posedge` or `negedge` of a one-bit signal. For example,
+
+```systemverilog
+check_valid: assert property (@(posedge clk) valid)
+  else $fatal(1, "valid must be high");
+check_ready: assert property (@(negedge clk) valid |-> ready);
+```
+
+The first check stops simulation if `valid` is low at a rising edge. The
+second reports an error if `valid` is high and `ready` is low at the **same**
+falling edge. An omitted failure action implies `$error`. An explicit
+`else ;` does nothing. Pass and fail actions can use `$fatal`, `$error`,
+`$warning`, `$info`, `$display` and `$write` with string or integer literals.
+The optional verbosity argument to `$fatal` never makes failure a successful exit.
+
+Drive and settle data with `eval()` before changing the clock. The check
+uses the inputs visible to the edge evaluation and the register values
+before clocked writes commit. Changing data and clock in one `eval()`
+exposes the new data to the check. Keep the predicate independent of the
+triggering clock, including combinational paths from that clock. GRHSIM
+does not implement separate SystemVerilog Preponed and Reactive scheduling
+regions.
+
+Supported predicates include two-state integral expressions, bit selects,
+comparisons and reductions. Combine single-cycle predicates with `not`,
+`and`, `or`, `iff`, `implies`, `|->` or property `if` / `else`. Named
+properties and sequences work when their expanded bodies fit this subset
+and need no local state. For single-sample sequences, `##0`, `intersect`,
+`within` and `throughout` require both operands to match on that edge.
+
+**Review generation warnings before relying on a check.** For an unsupported
+concurrent assertion, the frontend warns with the source location, label
+when present and reason, then skips the whole statement including both
+actions. Each frontend pass reports its skipped count. Coverage or deep
+tracing can read the same sources twice. Syntax and elaboration errors
+still fail generation.
+
+Examples of skipped constructs include X/Z checks such as `^data !== 1'bx`,
+`$isunknown`, history functions such as `$past`, cross-cycle delays, repetitions, `|=>`,
+`disable iff` (including inherited defaults), procedural concurrent
+assertions and actions that read live signals. A skipped check provides
+no runtime protection.
+
 ## Simulation threads
 
 Pass `--threads N` to generate a model with 1 to 256 simulation threads

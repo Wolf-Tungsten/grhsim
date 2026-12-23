@@ -247,7 +247,7 @@ grhsim-coverage --help
 
 | Guide | What you'll find |
 | --- | --- |
-| [Build a model](docs/model.md) | File lists, simulation threads, C++ testbench, snapshots |
+| [Build a model](docs/model.md) | File lists, [clocked assertions](docs/model.md#clocked-systemverilog-assertions), simulation threads, C++ testbench, snapshots |
 | [Backdoor state access](docs/backdoor.md) | Find registers, read and write state, sample multiple signals, handle wide arrays |
 | [Record waveforms](docs/waveform.md) | FST levels, signal filters, capture windows |
 | [Measure coverage](docs/coverage.md) | Line, branch and FSM counters, [JSON for review](docs/coverage.md#review-uncovered-lines-in-json), HTML and annotated RTL |

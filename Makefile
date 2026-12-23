@@ -67,6 +67,18 @@ test-top-module:
 		-o "$(TOP_TEST_DIR)/sim"
 	"$(TOP_TEST_DIR)/sim"
 
+ASSERT_TEST_DIR ?= build/assertions
+.PHONY: test-assertions
+test-assertions:
+	@mkdir -p "$(ASSERT_TEST_DIR)"
+	$(GRHSIM_BIN) --cc --top-module Check --Mdir "$(ASSERT_TEST_DIR)" $(ASSERT_TEST_FLAGS) \
+		tests/assertions/Check.sv 2>"$(ASSERT_TEST_DIR)/generate.log" || \
+		{ cat "$(ASSERT_TEST_DIR)/generate.log"; exit 1; }
+	$(MAKE) -C "$(ASSERT_TEST_DIR)"
+	$(CXX) -std=c++20 -I"$(ASSERT_TEST_DIR)" tests/assertions/tb.cpp \
+		"$(ASSERT_TEST_DIR)/libgrhsim_Check.a" -o "$(ASSERT_TEST_DIR)/sim"
+	cd "$(ASSERT_TEST_DIR)" && "$(PYTHON)" -I "$(CURDIR)/tests/assertions/check.py"
+
 COVERAGE_TEST_DIR ?= build/coverage-tests
 .PHONY: test-coverage
 test-coverage:
