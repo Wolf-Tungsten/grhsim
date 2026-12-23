@@ -91,49 +91,43 @@ and `wolvrix/` together. For new shells, repeat the exports or put them
 in your shell profile with the absolute checkout path in `GRHSIM_HOME`.
 After updating the checkout, rerun `./install.sh` to rebuild its dependencies.
 
-### 1.3 Install with Nix
+### 1.3 Build with Nix on Linux
 
-On nix-supported machines, build the package and run the installed tools:
+From the GRHSIM checkout, run the following commands with GNU Make and
+Nix installed. The Make targets enable the Nix command and flakes features.
+Nix fetches pinned dependencies, including Wolvrix, so this build works
+without initializing Git submodules.
 
 ```sh
-nix build
+make nix-build
 ./result/bin/grhsim --version
 ./result/bin/grhsim-coverage --help
 ```
 
-To use in a devshell, add the input:
-
-```nix
-grhsim = {
-  url = "github:Wolf-Tungsten/grhsim";
-  inputs.nixpkgs.follows = "nixpkgs"; # optional if you already have nixpkgs
-};
-```
-
-and the output:
-
-```nix
-outputs = { nixpkgs, grhsim, ... }:
-  let
-    system = "x86_64-linux";
-  in {
-    devShells.${system}.default = pkgs.mkShell {
-      packages = [
-        grhsim.packages.${system}.default
-      ];
-    };
-  };
-```
-
-Then run `nix develop` or use direnv to enter the shell with `grhsim` on `PATH`.
-
-For developer: after changing the Wolvrix checkout or the dependency
-declarations in `python-wheel/wheel.cmake`, refresh `flake.nix` with:
+To compile generated models, enter the development shell. It provides the
+packaged tools, Clang, GNU Make and zlib. The example targets automatically
+use the packaged tools inside the shell.
 
 ```sh
-scripts/update_nix.py
-scripts/update_nix.py --check
+make nix-shell
+make example example-debug
 ```
+
+Other flakes can add `inputs.grhsim.url = "github:Wolf-Tungsten/grhsim";`
+and include `grhsim.packages.${system}.default` in their shell packages.
+
+#### Maintaining source pins
+
+After updating the Wolvrix submodule or the dependency declarations in
+`python-wheel/wheel.cmake`, run `make update-nix` and commit the updated
+`flake.nix` alongside the change. Use a Wolvrix commit available on GitHub.
+The updater reads the checked-out submodule HEAD and downloads source
+archives. It can run without Nix using Python 3.12 or newer.
+
+Run `make check-nix` to verify source pins without editing files, or
+`make nix-check` to also validate the flake and run both shell examples.
+Both checks require the Wolvrix submodule and network access. The separate
+`flake.lock` pins nixpkgs.
 
 ## 2. Quick start
 

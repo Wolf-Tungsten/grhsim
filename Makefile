@@ -58,3 +58,25 @@ COVERAGE_TEST_DIR ?= build/coverage-tests
 test-coverage:
 	@mkdir -p "$(COVERAGE_TEST_DIR)"
 	TMPDIR="$(abspath $(COVERAGE_TEST_DIR))" "$(PYTHON)" -I tests/coverage_report.py
+
+NIX ?= nix
+NIX_TEST_DIR ?= $(CURDIR)/build/nix
+NIX_FLAGS ?= --extra-experimental-features 'nix-command flakes'
+
+.PHONY: update-nix check-nix nix-build nix-shell nix-check
+update-nix:
+	"$(PYTHON)" scripts/update_nix.py
+
+check-nix:
+	"$(PYTHON)" scripts/update_nix.py --check
+
+nix-build:
+	$(NIX) $(NIX_FLAGS) build .#grhsim --print-build-logs
+
+nix-shell:
+	$(NIX) $(NIX_FLAGS) develop
+
+nix-check: check-nix
+	$(NIX) $(NIX_FLAGS) flake check --print-build-logs
+	$(NIX) $(NIX_FLAGS) develop --command $(MAKE) example example-debug \
+		EXAMPLE_DIR="$(NIX_TEST_DIR)/example" DEBUG_DIR="$(NIX_TEST_DIR)/debug"

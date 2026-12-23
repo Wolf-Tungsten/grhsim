@@ -1,5 +1,5 @@
 {
-  description = "GrhSIM is an RTL simulator";
+  description = "GRHSIM RTL simulator";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
@@ -7,7 +7,7 @@
 
   outputs = { self, nixpkgs, ... }:
     let
-      systems = nixpkgs.lib.systems.flakeExposed;
+      systems = builtins.filter (nixpkgs.lib.hasSuffix "-linux") nixpkgs.lib.systems.flakeExposed;
       version = (builtins.fromTOML (builtins.readFile ./python-wheel/pyproject.toml)).project.version;
       perSystem = nixpkgs.lib.genAttrs systems (system:
         let
@@ -119,6 +119,11 @@
             grhsim = grhsim;
             default = grhsim;
           };
+          devShells.default = (pkgs.mkShell.override { stdenv = llvm.stdenv; }) {
+            packages = [ grhsim pkgs.gnumake pkgs.zlib ];
+            GRHSIM_BIN = "${grhsim}/bin/grhsim";
+            GRHSIM_COVERAGE_BIN = "${grhsim}/bin/grhsim-coverage";
+          };
           checks = {
             grhsim = grhsim;
           };
@@ -127,6 +132,7 @@
     in
     {
       packages = nixpkgs.lib.mapAttrs (_: v: v.packages) perSystem;
+      devShells = nixpkgs.lib.mapAttrs (_: v: v.devShells) perSystem;
       checks = nixpkgs.lib.mapAttrs (_: v: v.checks) perSystem;
     };
 }

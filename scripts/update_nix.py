@@ -110,24 +110,16 @@ def prefetch_python(url, expected_sha256=None):
 def prefetch(url, expected_sha256=None):
     if shutil.which("nix") is None:
         return prefetch_python(url, expected_sha256)
+    command = (
+        "nix", "--extra-experimental-features", "nix-command",
+        "store", "prefetch-file", "--json",
+    )
     if expected_sha256:
         # Verify CMake's archive checksum before computing its unpacked NAR hash.
         expected = "sha256-" + base64.b64encode(bytes.fromhex(expected_sha256)).decode()
-        archive = json.loads(
-            run(
-                "nix",
-                "store",
-                "prefetch-file",
-                "--json",
-                "--expected-hash",
-                expected,
-                url,
-            )
-        )
+        archive = json.loads(run(*command, "--expected-hash", expected, url))
         url = Path(archive["storePath"]).as_uri()
-    return json.loads(run("nix", "store", "prefetch-file", "--unpack", "--json", url))[
-        "hash"
-    ]
+    return json.loads(run(*command, "--unpack", url))["hash"]
 
 
 def update(root, check):
@@ -226,7 +218,7 @@ def update(root, check):
         return 0
     if check:
         print(
-            "flake.nix sources are stale; run scripts/update_nix.py.", file=sys.stderr
+            "flake.nix sources are stale; run make update-nix.", file=sys.stderr
         )
         return 1
 
