@@ -190,6 +190,12 @@ Passing both files together lets GRHSIM resolve the external `Adder`.
 `--Mdir` selects the directory for the generated header, sources and
 Makefile. The second command builds `libgrhsim_Accumulator.a`.
 
+Use the source module name for `--top-module` even when the SystemVerilog
+top has parameters or instantiates a FIRRTL module. For example, a top
+named `ParamTop` with default parameters produces `grhsim_ParamTop.hpp`,
+`GrhSIM_ParamTop` and `libgrhsim_ParamTop.a`. The same names appear in
+`manifest.json`.
+
 ### 2.2 Link and run the testbench
 
 The [C++ testbench](example/tb.cpp) includes `grhsim_Accumulator.hpp`,

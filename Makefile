@@ -53,6 +53,20 @@ example-debug:
 		--expect-arc value=6,9 --json "$(DEBUG_DIR)/coverage.json" --lcov "$(DEBUG_DIR)/coverage.info" \
 		--annotate "$(DEBUG_DIR)/annotated" --annotate-all --html "$(DEBUG_DIR)/html" "$(DEBUG_DIR)/coverage.dat"
 
+TOP_TEST_DIR ?= build/top-module
+.PHONY: test-top-module
+test-top-module:
+	$(GRHSIM_BIN) --cc --top-module ParamTop --Mdir "$(TOP_TEST_DIR)/param" \
+		--backdoor --coverage tests/top-module/ParamTop.sv
+	$(GRHSIM_BIN) --cc --top-module SvTop --Mdir "$(TOP_TEST_DIR)/mixed" \
+		tests/top-module/SvTop.sv tests/top-module/Child.fir
+	$(MAKE) -C "$(TOP_TEST_DIR)/param"
+	$(MAKE) -C "$(TOP_TEST_DIR)/mixed"
+	$(CXX) -std=c++20 -I"$(TOP_TEST_DIR)/param" -I"$(TOP_TEST_DIR)/mixed" tests/top-module/tb.cpp \
+		"$(TOP_TEST_DIR)/param/libgrhsim_ParamTop.a" "$(TOP_TEST_DIR)/mixed/libgrhsim_SvTop.a" \
+		-o "$(TOP_TEST_DIR)/sim"
+	"$(TOP_TEST_DIR)/sim"
+
 COVERAGE_TEST_DIR ?= build/coverage-tests
 .PHONY: test-coverage
 test-coverage:
