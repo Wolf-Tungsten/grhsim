@@ -94,7 +94,7 @@ After updating the checkout, rerun `./install.sh` to rebuild its dependencies.
 ## 2. Quick start
 
 In v0.3.0, use [`--threads N`](docs/model.md#simulation-threads) for parallel
-simulation and [`--backdoor`](docs/model.md#read-and-write-internal-state) to read or write
+simulation and [`--backdoor`](docs/backdoor.md) to read or write
 model state between evaluations. Select FIRRTL verification layers with
 [`--firrtl-layer`](docs/xiangshan.md#kunminghu-v3-with-a-layered-difftest-gateway).
 The default is one simulation thread with backdoor access disabled.
@@ -186,7 +186,8 @@ grhsim-coverage --help
 
 | Guide | What you'll find |
 | --- | --- |
-| [Build a model](docs/model.md) | File lists, C++ testbench, [read and write internal state](docs/model.md#read-and-write-internal-state), snapshots |
+| [Build a model](docs/model.md) | File lists, simulation threads, C++ testbench, snapshots |
+| [Backdoor state access](docs/backdoor.md) | Find registers, read and write state, sample multiple signals, handle wide arrays |
 | [Record waveforms](docs/waveform.md) | FST levels, signal filters, capture windows |
 | [Measure coverage](docs/coverage.md) | Line, branch and FSM counters, [JSON for review](docs/coverage.md#review-uncovered-lines-in-json), HTML and annotated RTL |
 | [Run XiangShan with DiffTest](docs/xiangshan.md) | FIRRTL + SV, [split SV](docs/xiangshan.md#xiangshan-systemverilog), CoreMark and checkpoints |

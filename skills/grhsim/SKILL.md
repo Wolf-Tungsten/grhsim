@@ -1,6 +1,6 @@
 ---
 name: grhsim
-description: Generate and run GRHSIM C++ models from FIRRTL, SystemVerilog or Verilog, integrate C++ testbenches, debug FST waveforms, review uncovered RTL lines and branches with grhsim-coverage, or run XiangShan CoreMark with DiffTest.
+description: Generate and run GRHSIM C++ models from FIRRTL, SystemVerilog or Verilog, integrate C++ testbenches, read and write state with backdoor access, debug FST waveforms, review uncovered RTL lines and branches with grhsim-coverage, or run XiangShan CoreMark with DiffTest.
 ---
 
 # Use GRHSIM
@@ -45,6 +45,13 @@ expectations and report the first mismatch with its cycle and inputs.
 For [XiangShan](../../docs/xiangshan.md), follow the pinned DiffTest setup.
 Keep mixed and split SV builds separate. Check the trap, DiffTest result
 and guest counts before comparing throughput.
+
+## Access internal state
+
+Follow the [backdoor guide](../../docs/backdoor.md). Generate with `--backdoor`
+and resolve IDs from the same build's `backdoor-index.tsv` before the simulation loop.
+Check each status. Access the model serially from the host after `eval()` returns,
+even with multiple simulation threads. After writes, evaluate again to refresh outputs.
 
 ## Observe a failure
 

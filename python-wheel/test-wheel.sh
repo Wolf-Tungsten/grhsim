@@ -38,7 +38,7 @@ test -s "$skill"
 grep -Fx 'name: grhsim' "$skill"
 grhsim --help | grep -F "$skill"
 root="$(dirname "$skill")/../.."
-for guide in README.md docs/{model,coverage,waveform,xiangshan}.md; do
+for guide in README.md docs/{model,backdoor,coverage,waveform,xiangshan}.md; do
     test -s "$root/$guide"
 done
 cp -R "$root/example" .

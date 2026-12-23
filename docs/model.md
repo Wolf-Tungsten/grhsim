@@ -82,73 +82,9 @@ make -f run.mk -j4 MODEL=build/from-list
 
 ## Read and write internal state
 
-Add `--backdoor` when generating a model to get six C++ methods and a
-`backdoor-index.tsv` file in the model directory. The option defaults to off.
-
-```sh
-grhsim --backdoor --top-module Accumulator --Mdir build/access \
-    example/Accumulator.fir example/Adder.sv
-make -C build/access -j4
-```
-
-The example has one register. Its index row gives `Accumulator.value` ID 0,
-kind `logic`, width 8 and `total_words=1`. With the clock low, set the running
-total to 42 and resume simulation.
-
-```cpp
-#include "grhsim_Accumulator.hpp"
-#include <cstdint>
-
-int main() {
-    GrhSIM_Accumulator dut;
-    using Status = GrhSIM_Accumulator::BackdoorStatus;
-    dut.init();
-    dut.clock = false;
-    dut.eval();
-    std::uint64_t words[]{42};
-    if (dut.backdoor_write_logic(0, words) != Status::ok) return 1;
-    words[0] = 0;
-    if (dut.backdoor_read_logic(0, words) != Status::ok || words[0] != 42) return 1;
-    dut.eval();
-    return dut.total == 42 ? 0 : 1;
-}
-```
-
-Use the index from the same build. It lists the registers and latches that
-retain storage after optimization. An intact array has one row. If the
-optimizer split it into scalar registers, look up the individual rows.
-Match `path` and use `operation_id` to disambiguate repeated names. Pass the
-resulting `std::uint32_t state_id` as the first argument to each method.
-IDs can change on regeneration. For automated checks, `manifest.json` gives
-`backdoor_index`, `backdoor_schema` (`grhsim-backdoor-v1`), `backdoor_states`
-and `backdoor_index_fnv1a64` (a decimal string computed over all file bytes,
-including the header). Split fields on tabs before decoding `\\`, `\t`,
-`\r` and `\n`.
-
-| TSV `value_kind` | Read method and second argument | Write method and second argument |
-| --- | --- | --- |
-| `logic` | `backdoor_read_logic`, `std::span<std::uint64_t>` | `backdoor_write_logic`, `std::span<const std::uint64_t>` |
-| `real` | `backdoor_read_real`, `double&` | `backdoor_write_real`, `double` |
-| `string` | `backdoor_read_string`, `std::string&` | `backdoor_write_string`, `std::string_view` |
-
-Each call transfers a whole state. For logic, allocate exactly `total_words`
-words. Walk the dimensions in `shape` in row-major order. Each element takes
-`words_per_leaf = ceil(leaf_width / 64)` consecutive words, least significant
-word first. Unused high bits in the last word of each element read as zero
-and are ignored on write, including for signed values. For example, a
-`[2,3]` array of 130-bit elements needs 18 words. Element `[1][2]` uses
-words 15, 16 and 17, with only the low two bits valid in word 17.
-Real and string values are scalars. String writes copy the supplied length,
-including embedded NULs.
-
-Access one model serially after `eval()` returns successfully. Each successful
-write is immediately visible to reads and schedules a full reevaluation.
-Call `eval()` again to refresh outputs and sample edges, even if inputs have
-not changed. Multiple writes before that call leave the last value in effect.
-The methods return `BackdoorStatus::ok` on success. Errors return
-`wrong_phase`, `invalid_state_id`, `wrong_type` or `wrong_word_count`
-without changing the state or the read destination. Call `eval()` again
-after reinitializing the model.
+Enable `--backdoor` when generating the model. The [backdoor guide](backdoor.md)
+shows how to find state IDs, read and write registers between evaluations,
+and handle wide values and arrays.
 
 ## Save and restore snapshots
 
