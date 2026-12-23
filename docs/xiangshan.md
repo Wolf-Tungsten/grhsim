@@ -145,10 +145,10 @@ Our run completed 663,692 instructions in 301,713 guest cycles.
 `-b` and `-e` set the logging window. To stop early during debugging,
 add `-C 20000` for a 20,000-cycle limit.
 
-KMHv3 counter dumps from `LogPerfEndpoint` or `PerfEndpoint` starting with `[PERF ][time=`
-go to stderr for both FIRRTL and SystemVerilog inputs. Ordinary FIRRTL
-`printf` output stays on stdout. Regenerate and rebuild existing FIRRTL
-models to pick up this change.
+Chisel `printf` messages, including KMHv3 performance counters, go to stderr.
+This matches firtool's SystemVerilog output using `$fwrite(32'h80000002, ...)`.
+Native SystemVerilog `$write` and `$display` still use stdout. Regenerate
+and rebuild existing FIRRTL models to pick up this change.
 
 This example uses the default memory model and no PGO. The
 [CoreMark comparison](benchmarks.md) used DRAMsim3, so guest
