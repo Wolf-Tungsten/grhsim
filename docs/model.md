@@ -26,6 +26,16 @@ accumulator, set `dut.data` and `dut.reset`, drive `dut.clock` low and call
 `dut.eval()`. Drive the clock high, call `dut.eval()` again and read
 `dut.total`.
 
+## Simulation threads
+
+Pass `--threads N` to generate a model with 1 to 256 simulation threads
+(default 1). For example, add `--threads 4 --backdoor` to the command above
+to enable state access on a four-thread model. Access state between completed
+`eval()` calls from the host thread.
+
+The default `--threads-dpi none` keeps stateful DPI calls serialized. Use
+`--threads-dpi all` only when those calls can safely run concurrently.
+
 ## Use a file list
 
 For a larger design, put the source paths and input options in a text
