@@ -86,6 +86,38 @@ both the assertions and the parent layer's performance counters. Repeat
 support accepts the same paths as a space-separated list in
 `GRHSIM_FIRRTL_LAYERS`. Leave it unset for designs without layers.
 
+### Kunminghu V3 with a layered DiffTest Gateway
+
+XiangShan PR #7260 puts the DiffTest Gateway and performance logging in
+separate layers. Its `SimTop` requires `Verification.DiffTest`. Use
+`--firrtl-layer 'Verification.*'` on the CLI or
+`GRHSIM_FIRRTL_LAYERS='Verification.*'` through DiffTest to include the
+whole declared verification tree. Exact layer paths still select only the
+named layers and their ancestors.
+
+Keep the PR's pinned DiffTest submodule for Scala elaboration. Its Makefile
+lacks the GRHSIM backend, so use a second DiffTest checkout at `c161b6ee1`
+for the C++ host. Run the following in a dedicated XiangShan checkout
+after `make init` with Mill 0.12.17 and the release environment active.
+
+```sh
+export GRHSIM_DIFFTEST=/absolute/path/to/grhsim-capable/difftest
+make -j8 -f "$GRHSIM_HOME/example/xiangshan.mk" emu VERIFICATION_LAYERS=1
+```
+
+At `49c486b196`, `VERIFICATION_LAYERS=1` enables layered elaboration.
+At `9e3834e96f`, XiangShan selects layers automatically for a debug build
+with XMR and a compatible Gateway. The upstream switch has no effect there.
+The example regenerates FIRRTL and matching DPI sources for each `emu`
+build. Use `from-firrtl` to reuse a matching input pair and change only
+the GRHSIM layer selection. For example, to run DiffTest with assertions
+and omit the RTL performance dump, rebuild with
+
+```sh
+make -j8 -f "$GRHSIM_HOME/example/xiangshan.mk" from-firrtl \
+    GRHSIM_FIRRTL_LAYERS='Verification.Assert Verification.DiffTest'
+```
+
 ### XiangShan SystemVerilog
 
 GRHSIM can also compile the split SystemVerilog files from XiangShan's
@@ -112,6 +144,11 @@ Look for `Difftest enabled.` and `HIT GOOD TRAP at pc = 0x80001ca0`.
 Our run completed 663,692 instructions in 301,713 guest cycles.
 `-b` and `-e` set the logging window. To stop early during debugging,
 add `-C 20000` for a 20,000-cycle limit.
+
+KMHv3 counter dumps from `LogPerfEndpoint` or `PerfEndpoint` starting with `[PERF ][time=`
+go to stderr for both FIRRTL and SystemVerilog inputs. Ordinary FIRRTL
+`printf` output stays on stdout. Regenerate and rebuild existing FIRRTL
+models to pick up this change.
 
 This example uses the default memory model and no PGO. The
 [CoreMark comparison](benchmarks.md) used DRAMsim3, so guest
