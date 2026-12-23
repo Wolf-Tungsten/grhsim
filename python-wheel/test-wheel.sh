@@ -48,3 +48,8 @@ test -s build/debug/accumulator.fst
 test -s build/debug/html/index.html
 test -s build/debug/coverage.info
 test "$(build/example/sim | cut -d= -f4 | xargs)" = "0 3 10 4"
+
+make example GRHSIM_BIN='grhsim --threads 4 --backdoor' EXAMPLE_DIR=build/parallel
+test "$(build/parallel/sim | cut -d= -f4 | xargs)" = "0 3 10 4"
+python3 -c 'import json; assert json.load(open("build/parallel/manifest.json"))["sim_threads"] == 4'
+grep -F 'Accumulator.value' build/parallel/backdoor-index.tsv

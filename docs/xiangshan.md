@@ -31,7 +31,7 @@ export PATH="$GRHSIM_HOME/build/tools:$PATH"
 ## 2. Check out XiangShan and its matching submodules
 
 Use a fresh directory to avoid reusing RTL or object files from another
-simulator. This release pins Wolvrix `1b6c908740` and supports both mixed
+simulator. This release pins Wolvrix `633a7fcc4b` and supports both mixed
 FIRRTL + SV and split SystemVerilog inputs with the XiangShan revision below.
 
 ```sh
