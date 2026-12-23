@@ -83,7 +83,8 @@ def argument_parser(version_text=None):
     parser = argparse.ArgumentParser(
         prog="grhsim", allow_abbrev=False, description=__doc__,
         usage="%(prog)s [--cc] [--trace-fst | --trace-all | --trace-match GLOB] [--coverage] "
-              "[--snapshot] --top-module TOP [--Mdir DIR] [input options] FILE ...\n"
+              "[--snapshot] [--threads N] [--threads-dpi {none,all}] --top-module TOP "
+              "[--Mdir DIR] [input options] FILE ...\n"
               "       %(prog)s (--cflags | --ldflags | --fst-include | --fst-library | --skill-path)",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=f"""inputs:
@@ -101,6 +102,9 @@ AI agent instructions (read the GRHSIM skill):
   {SKILL}""")
     parser.add_argument("--version", action="version", version=version_text)
     parser.add_argument("--cc", action="store_true", help="emit C++ and a Makefile (default)")
+    parser.add_argument("--threads", type=int, default=1, help="use 1 to 256 simulation threads")
+    parser.add_argument("--threads-dpi", choices=("none", "all"), default="none",
+                        help="allow parallel scheduling of stateful DPI calls with 'all'")
     parser.add_argument("--firrtl-layer", action="append", default=[], metavar="PATH",
                         help="enable a FIRRTL layer and its ancestors (repeatable, e.g. Verification.Assert)")
     parser.add_argument("--trace-fst", action="store_true", help="emit on-demand FST waveform support")
@@ -161,6 +165,8 @@ def parse_args():
     parser = argument_parser(f"grhsim {version('grhsim')}" if __package__
                              else f"grhsim (Wolvrix {version('wolvrix')})")
     args, inputs = parser.parse_known_args()
+    if not 1 <= args.threads <= 256:
+        parser.error("--threads must be between 1 and 256")
     if args.query:
         if len(sys.argv) != 2:
             parser.error(f"use {args.query} alone")
@@ -224,7 +230,7 @@ def parse_args():
     # Honor the same disabled SRAM read policy as the generated SV wrappers.
     defines = {part.partition("=")[0] for opt in flags if opt.startswith(("-D", "+define+"))
                for part in (opt[2:] if opt.startswith("-D") else opt[8:]).split("+")}
-    return args.top_module, args.output, dict(
+    return args.top_module, args.output, args.threads, args.threads_dpi, dict(
         sources=sources, tops=[args.top_module], slang_args=flags,
         firrtl_options={"resource_roots": includes, "lower_threads": 4, "invalid_policy": "firtool",
                         "enabled_layers": args.firrtl_layer,
@@ -232,7 +238,47 @@ def parse_args():
     )
 
 
-def generate(session, top, request, output, reconstruct=None):
+def simplify_model(run, common):
+    # Bound cross-pass convergence on long pipelines.
+    def fold():
+        return run("grhsim-simplify-fold", *common, "-require-dead-operation")
+
+    for _ in range(16):
+        changed = fold()
+        changed |= run("grhsim-simplify-share", *common)
+        changed |= run("grhsim-simplify-cheapen", *common)
+        state_changed = run("grhsim-simplify-state", *common)
+        if not changed and not state_changed:
+            break
+    else:
+        if state_changed:
+            fold()
+
+    run("grhsim-partition-decode", *common)
+
+
+def partition_model(run, common, sim_threads, threads_dpi, *, capacity=None, epsilon=None, boundary_cost=None):
+    if capacity is None:
+        capacity = 64
+    if epsilon is None:
+        epsilon = 0.1
+    if not os.getenv("WOLVRIX_GRHSIM_BINDINGS"):
+        if run("grhsim-simplify-state", *common, "-coalesce=0", "-self-hold=0", "-identity=0",
+               "-invariant=0", "-duplicate=0", "-split-arrays=0"):
+            run("grhsim-simplify-fold", *common, "-require-dead-operation")
+            run("grhsim-partition-decode", *common)
+    partition = [*common, "-in-memory", "-partition-mode=event-two-layer", f"-capacity={capacity}"]
+    if sim_threads > 1 or threads_dpi != "none":
+        partition.extend((f"-sim-threads={sim_threads}", f"-threads-dpi={threads_dpi}"))
+    run("grhsim-partition-cones", *partition)
+    run("grhsim-partition-coarsen", *common, "-in-memory")
+    if boundary_cost is not None:
+        partition.append(f"-boundary-cost={boundary_cost}")
+    run("grhsim-partition-merge", *partition, "-exact-wake-sources", "-same-activity", f"-epsilon={epsilon}")
+    run("grhsim-partition-verify-events", *common, "-in-memory")
+
+
+def generate(session, top, request, output, reconstruct=None, *, sim_threads=1, threads_dpi="none"):
     design = "design.main"
     print(f"grhsim: reading {len(request['sources'])} source(s) for {top}", flush=True)
     session.read_sources(**request, out_design=design)
@@ -257,29 +303,10 @@ def generate(session, top, request, output, reconstruct=None):
         run("grhsim-emit", *common, f"-reconstruct={reconstruct}", f"-output={output}")
         return
 
-    # Bound cross-pass convergence on long pipelines.
-    def fold():
-        return run("grhsim-simplify-fold", *common, "-require-dead-operation")
-
-    for _ in range(16):
-        changed = fold()
-        changed |= run("grhsim-simplify-share", *common)
-        changed |= run("grhsim-simplify-cheapen", *common)
-        state_changed = run("grhsim-simplify-state", *common)
-        if not changed and not state_changed:
-            break
-    else:
-        if state_changed:
-            fold()
-
-    run("grhsim-partition-decode", *common)
+    simplify_model(run, common)
     run("grhsim-simplify-verify", *common)
     print(f"grhsim: partitioning {top}", flush=True)
-    partition = [*common, "-in-memory", "-partition-mode=event-two-layer", "-capacity=16"]
-    run("grhsim-partition-cones", *partition)
-    run("grhsim-partition-coarsen", *common, "-in-memory")
-    run("grhsim-partition-merge", *partition, "-exact-wake-sources", "-same-activity", "-epsilon=0.01")
-    run("grhsim-partition-verify-events", *common, "-in-memory")
+    partition_model(run, common, sim_threads, threads_dpi)
 
     print(f"grhsim: emitting C++ for {top}", flush=True)
     emit = [*common, "-dispatch=gsim-byte", "-elide-perf-counters=1"]
@@ -313,7 +340,7 @@ def main():
         return
     if not __package__:
         use_release_python()
-    top, output, request = parse_args()
+    top, output, sim_threads, threads_dpi, request = parse_args()
     if __package__:
         from . import wolvrix
     else:
@@ -336,7 +363,7 @@ def main():
             if "WOLVRIX_GRHSIM_NETS" in options:
                 os.environ["WOLVRIX_GRHSIM_DEEP_TRACE"] = "1"
         with wolvrix.Session() as session:
-            generate(session, top, request, model)
+            generate(session, top, request, model, sim_threads=sim_threads, threads_dpi=threads_dpi)
         if options:
             del os.environ["WOLVRIX_GRHSIM_BINDINGS"]
             if not bindings.is_file():
@@ -344,7 +371,7 @@ def main():
             os.environ.update(options)
             print("grhsim: reconstructing debug expressions", flush=True)
             with wolvrix.Session() as session:
-                generate(session, top, request, model, bindings)
+                generate(session, top, request, model, bindings, sim_threads=sim_threads, threads_dpi=threads_dpi)
         manifest = json.loads((model / "manifest.json").read_text())
         if manifest["header"] != f"grhsim_{top}.hpp" or manifest["class"] != f"GrhSIM_{top}":
             raise RuntimeError(f"unexpected generated model name for {top}")
