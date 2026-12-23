@@ -1,4 +1,4 @@
 [submodule "wolvrix"]
 	path = wolvrix
 	url = https://github.com/Wolf-Tungsten/wolvrix.git
-	branch = grhsim/dev
+	branch = grhsim/main
