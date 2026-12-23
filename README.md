@@ -180,7 +180,7 @@ grhsim-coverage --help
 
 | Guide | What you'll find |
 | --- | --- |
-| [Build a model](docs/model.md) | File lists, C++ testbench, snapshots |
+| [Build a model](docs/model.md) | File lists, C++ testbench, [read and write internal state](docs/model.md#read-and-write-internal-state), snapshots |
 | [Record waveforms](docs/waveform.md) | FST levels, signal filters, capture windows |
 | [Measure coverage](docs/coverage.md) | Line, branch and FSM counters, [JSON for review](docs/coverage.md#review-uncovered-lines-in-json), HTML and annotated RTL |
 | [Run XiangShan with DiffTest](docs/xiangshan.md) | FIRRTL + SV, [split SV](docs/xiangshan.md#xiangshan-systemverilog), CoreMark and checkpoints |
