@@ -29,8 +29,7 @@ Run these targets from `python-wheel/`.
 - `make wheel` initializes submodules, builds with Clang 22 and statically
   links libstdc++ 11 in the builder container. It runs `auditwheel repair`
   for `manylinux_2_35_x86_64` and checks the resulting wheel before copying
-  it into the release directory. The CLI uses the event partitioner and
-  omits the optional Mt-KaHyPar backend.
+  it into the release directory. The CLI uses the event partitioner.
 - `make wheel-audit` checks existing release wheels offline. It validates
   filename and metadata tags, the glibc and CPU baseline, Wolvrix libraries,
   dynamic dependencies and runtime search paths. It rejects bundled zlib

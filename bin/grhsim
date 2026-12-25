@@ -83,7 +83,7 @@ def argument_parser(version_text=None):
     parser = argparse.ArgumentParser(
         prog="grhsim", allow_abbrev=False, description=__doc__,
         usage="%(prog)s [--cc] [--trace-fst | --trace-all | --trace-match GLOB] [--coverage] "
-              "[--snapshot] [--backdoor] [--threads N] [--threads-dpi {none,all}] --top-module TOP "
+              "[--snapshot] [--backdoor] [--threads N|GxC] [--threads-dpi {none,all}] --top-module TOP "
               "[--Mdir DIR] [input options] FILE ...\n"
               "       %(prog)s (--cflags | --ldflags | --fst-include | --fst-library | --skill-path)",
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -102,7 +102,7 @@ AI agent instructions (read the GRHSIM skill):
   {SKILL}""")
     parser.add_argument("--version", action="version", version=version_text)
     parser.add_argument("--cc", action="store_true", help="emit C++ and a Makefile (default)")
-    parser.add_argument("--threads", type=int, default=1, help="use 1 to 256 simulation threads")
+    parser.add_argument("--threads", default="1", help="N or GxC, 1 to 256 simulation threads")
     parser.add_argument("--threads-dpi", choices=("none", "all"), default="none",
                         help="allow parallel scheduling of stateful DPI calls with 'all'")
     parser.add_argument("--firrtl-layer", action="append", default=[], metavar="PATH",
@@ -161,6 +161,42 @@ def query_installation(query):
     return shlex.join([str(fst), "-lz"])
 
 
+def topology(value):
+    """Return (cache groups, physical cores per group) for the allowed CPUs."""
+    spec = str(value)
+    if not re.fullmatch(r"[0-9]+(?:x[0-9]+)?", spec):
+        raise ValueError("--threads expects N or GxC")
+    if "x" in spec:
+        groups, cores = map(int, spec.split("x"))
+    else:
+        total = int(spec)
+        if not 1 <= total <= 256:
+            raise ValueError("--threads must be between 1 and 256")
+        groups = 1
+        if total > 1 and "GRHSIM_CACHE_GROUPS" in os.environ:
+            groups = int(os.environ["GRHSIM_CACHE_GROUPS"])
+            if groups <= 0 or total % groups:
+                raise ValueError("GRHSIM_CACHE_GROUPS must be a positive divisor of --threads")
+        elif total > 1 and hasattr(os, "sched_getaffinity"):
+            caches = {}
+            try:
+                for cpu in os.sched_getaffinity(0):
+                    root = Path(f"/sys/devices/system/cpu/cpu{cpu}")
+                    cache = (root / "cache/index3/shared_cpu_list").read_text().strip()
+                    core = (root / "topology/thread_siblings_list").read_text().strip()
+                    caches.setdefault(cache, set()).add(core)
+                for count in range(1, len(caches) + 1):
+                    if total % count == 0 and sum(len(c) >= total // count for c in caches.values()) >= count:
+                        groups = count
+                        break
+            except OSError:
+                pass
+        cores = total // groups
+    if not 1 <= groups * cores <= 256:
+        raise ValueError("--threads must be between 1 and 256")
+    return groups, cores
+
+
 def parse_args():
     from importlib.metadata import version
 
@@ -172,8 +208,11 @@ def parse_args():
         release = re.search(r'^version = "([^"]+)"$', project, re.MULTILINE).group(1)
     parser = argument_parser(f"grhsim {release}")
     args, inputs = parser.parse_known_args()
-    if not 1 <= args.threads <= 256:
-        parser.error("--threads must be between 1 and 256")
+    try:
+        groups, cores = topology(args.threads)
+        args.threads = f"{groups}x{cores}"
+    except ValueError as error:
+        parser.error(str(error))
     if args.query:
         if len(sys.argv) != 2:
             parser.error(f"use {args.query} alone")
@@ -246,6 +285,19 @@ def parse_args():
     )
 
 
+def reconstruct_modules(run, threads):
+    run("grhsim-simplify-two-state", threads, "-all-graphs")
+    run("grhsim-reconstruct-idioms")
+    run("grhsim-reconstruct-verify")
+
+
+def reconstruct_flat(run, common):
+    if run("grhsim-reconstruct-idioms", common[0]):
+        run("grhsim-simplify-fold", *common, "-require-dead-operation")
+        run("grhsim-partition-decode", *common)
+    run("grhsim-reconstruct-verify", common[0])
+
+
 def simplify_model(run, common):
     # Bound cross-pass convergence on long pipelines.
     def fold():
@@ -265,21 +317,27 @@ def simplify_model(run, common):
     run("grhsim-partition-decode", *common)
 
 
-def partition_model(run, common, sim_threads, threads_dpi, *, capacity=None, epsilon=None, boundary_cost=None):
+def partition_model(run, common, sim_threads, threads_dpi, *, capacity=None, epsilon=None,
+                    boundary_cost=None, pack_narrow=False, cluster_copies=0):
     if capacity is None:
         capacity = 64
     if epsilon is None:
         epsilon = 0.1
     if not os.getenv("WOLVRIX_GRHSIM_BINDINGS"):
         if run("grhsim-simplify-state", *common, "-coalesce=0", "-self-hold=0", "-identity=0",
-               "-invariant=0", "-duplicate=0", "-split-arrays=0"):
+               "-invariant=0", "-duplicate=0", "-split-arrays=0", f"-pack-narrow={int(pack_narrow)}"):
             run("grhsim-simplify-fold", *common, "-require-dead-operation")
             run("grhsim-partition-decode", *common)
     partition = [*common, "-in-memory", "-partition-mode=event-two-layer", f"-capacity={capacity}"]
+    groups, cores = topology(sim_threads)
+    sim_threads = groups * cores
     if sim_threads > 1 or threads_dpi != "none":
+        partition.extend((f"-cache-groups={groups}", f"-group-cores={cores}"))
         partition.extend((f"-sim-threads={sim_threads}", f"-threads-dpi={threads_dpi}"))
     run("grhsim-partition-cones", *partition)
     run("grhsim-partition-coarsen", *common, "-in-memory")
+    if cluster_copies:
+        partition.append(f"-cluster-copies={cluster_copies}")
     if boundary_cost is not None:
         partition.append(f"-boundary-cost={boundary_cost}")
     run("grhsim-partition-merge", *partition, "-exact-wake-sources", "-same-activity", f"-epsilon={epsilon}")
@@ -303,6 +361,9 @@ def generate(session, top, request, output, reconstruct=None, *, backdoor=False,
     threads = f"-threads={min(16, os.cpu_count() or 1)}"
     print(f"grhsim: flattening and simplifying {top}", flush=True)
     run("xmr-resolve", keep_symbols=True)
+    # Debug expressions and coverage need the original source operations.
+    if not reconstruct:
+        reconstruct_modules(run, threads)
     run("hier-flatten", threads, "-sym-protect=stateful", keep_symbols=True)
     common = [f"-top={top}", threads]
     for step in ("two-state", "import", "normalize"):
@@ -312,6 +373,7 @@ def generate(session, top, request, output, reconstruct=None, *, backdoor=False,
         return
 
     simplify_model(run, common)
+    reconstruct_flat(run, common)
     run("grhsim-simplify-verify", *common)
     print(f"grhsim: partitioning {top}", flush=True)
     partition_model(run, common, sim_threads, threads_dpi)
@@ -322,8 +384,10 @@ def generate(session, top, request, output, reconstruct=None, *, backdoor=False,
     run("grhsim-partition-local", *common)
     run("grhsim-partition-shape", *emit, *state_access)
     run("grhsim-partition-verify-plan", *common)
-    run("grhsim-partition-skeleton", *emit)
-    run("grhsim-emit", *common, *state_access, f"-output={output}")
+    run("grhsim-partition-skeleton", *emit, "-max-tu-bytes=1048576", "-max-tu-functions=64")
+    groups, cores = topology(sim_threads)
+    run("grhsim-emit", *common, *state_access, f"-cache-groups={groups}", f"-group-cores={cores}",
+        f"-output={output}")
 
 
 def previous_sources(output, top):

@@ -16,7 +16,6 @@ grhsim-coverage = "grhsim.coverage:entrypoint"
 [tool.scikit-build]
 cmake.source-dir = "../wolvrix"
 cmake.define.CMAKE_PROJECT_wolvrix_INCLUDE = "../python-wheel/wheel.cmake"
-cmake.define.WOLVRIX_ENABLE_MT_KAHYPAR = "OFF"
 build.targets = ["wolvrix_python", "wolvrix-libfst"]
 build-dir = "../build/wheel/native-clang22"
 wheel.packages = ["grhsim"]
