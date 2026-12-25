@@ -88,13 +88,31 @@ Run `make test-large-memory` to exercise the 2 GiB example. Add
 
 ## Simulation threads
 
-Pass `--threads N` to generate a model with 1 to 256 simulation threads
-(default 1). For example, add `--threads 4 --backdoor` to the command above
-to enable state access on a four-thread model. Access state between completed
-`eval()` calls from the host thread.
+Choose the thread layout when generating the model. The default is one
+simulation thread and the limit is 256. The `-j` option to Make controls
+build jobs, not simulation threads.
+
+| Option | Layout |
+| --- | --- |
+| `--threads 16` | Choose a layout for 16 threads using the CPUs available to the generator. |
+| `--threads 1x8` | Use eight threads in one shared-cache group. |
+| `--threads 2x8` | Use 16 threads in two groups of eight physical cores each. |
+
+For `--threads N` on Linux, GRHSIM looks for the fewest L3 cache groups
+that can each supply an equal share of the requested physical cores.
+It falls back to one group if it cannot find a layout. To override
+detection for `N > 1`, set `GRHSIM_CACHE_GROUPS` to a positive divisor
+of `N`. If you generate and run on different machines, use `--threads GxC`
+to specify the target's group count and cores per group explicitly.
+
+At runtime on Linux, GRHSIM tries to pin simulation threads within the
+process's allowed CPU set, preferring separate physical cores. Set
+`GRHSIM_NO_PIN=1` when launching the simulator to disable pinning.
 
 The default `--threads-dpi none` keeps stateful DPI calls serialized. Use
 `--threads-dpi all` only when those calls can safely run concurrently.
+For [backdoor access](backdoor.md), combine `--threads` with `--backdoor`
+and access state from the host thread between completed `eval()` calls.
 
 ## Use a file list
 

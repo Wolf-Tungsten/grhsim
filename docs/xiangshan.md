@@ -3,7 +3,10 @@
 This walkthrough builds a single-core XiangShan emulator and runs the
 two-iteration CoreMark image against NEMU. The XiangShan checkout supplies
 both the image and the NEMU shared library. Keep the GRHSIM environment
-from [Install](../README.md#1-install) active throughout.
+from [Install](../README.md#1-install) active throughout. For the
+[Kunminghu V3 benchmark](benchmarks.md), use the
+[V3 checkout and build instructions](#kunminghu-v3-firrtl) instead of
+the V2 revisions below.
 
 ## 1. Prepare the toolchain
 
@@ -31,8 +34,8 @@ export PATH="$GRHSIM_HOME/build/tools:$PATH"
 ## 2. Check out XiangShan and its matching submodules
 
 Use a fresh directory to avoid reusing RTL or object files from another
-simulator. This release pins Wolvrix `633a7fcc4b` and supports both mixed
-FIRRTL + SV and split SystemVerilog inputs with the XiangShan revision below.
+simulator. The Kunminghu V2 example supports both mixed FIRRTL + SV and
+split SystemVerilog inputs.
 
 ```sh
 cd "$GRHSIM_HOME/.."
@@ -70,14 +73,28 @@ The model is in `build/grhsim-compile/model/`.
 
 ### Kunminghu V3 FIRRTL
 
-For V3, use the [dev-kmhv3-grhsim branch](https://github.com/OpenXiangShan/XiangShan/tree/4f0ab95d73753da9cd27775f7fa7c767db4d4b43)
-in a separate checkout with Mill 0.12.17. Commit `4f0ab95d73` pins
-DiffTest `c161b6ee1` and ready-to-run `86874aec`. After `make init`,
-enable the verification layer when building the emulator.
+The v0.4.0 benchmark uses XiangShan `002fcf7cce` on `kunminghu-v3`
+with Clang 22.1.8 and Mill 0.12.17. Its bundled DiffTest `b9b1636a9`
+supports GRHSIM directly. Use a fresh checkout with the pinned
+`ready-to-run` revision `ace0e3f05`.
 
 ```sh
-make -j8 emu GRHSIM=1 GRHSIM_FIRRTL_LAYERS=Verification.Assert WITH_CHISELDB=0 WITH_CONSTANTIN=0
+git clone --branch kunminghu-v3 https://github.com/OpenXiangShan/XiangShan.git XiangShan-v3
+cd XiangShan-v3
+git checkout 002fcf7cce
+export NOOP_HOME="$PWD"
+make init
+make -j8 emu GRHSIM=1 CHISEL_TARGET=chirrtl GRHSIM_FIRRTL_LAYERS=Verification.Assert \
+    WITH_CHISELDB=0 WITH_CONSTANTIN=0 EMU_TRACE=0
 ```
+
+Set `CHISEL_TARGET=chirrtl` explicitly: the V3 top-level `emu` target
+otherwise generates SystemVerilog. This example builds a single-thread
+model with the default memory backend. For the [benchmark](benchmarks.md),
+we enabled DRAMsim3 and used `EMU_THREADS=8` or `EMU_THREADS=16` with
+`GRHSIM_THREADS_DPI=all` for multithreaded runs. Only enable parallel
+DPI calls when the host code supports them. See [Run CoreMark](#4-run-coremark)
+for the run command.
 
 For Kunminghu V3 FIRRTL containing `Verification` and `Verification.Assert`
 blocks, pass `--firrtl-layer Verification.Assert` to GRHSIM to include
@@ -88,8 +105,10 @@ support accepts the same paths as a space-separated list in
 
 ### Kunminghu V3 with a layered DiffTest Gateway
 
-XiangShan PR #7260 puts the DiffTest Gateway and performance logging in
-separate layers. Its `SimTop` requires `Verification.DiffTest`. Use
+The following workaround is specific to older revisions of XiangShan
+PR #7260, not the V3 checkout above. The PR puts the DiffTest Gateway
+and performance logging in separate layers. Its `SimTop` requires
+`Verification.DiffTest`. Use
 `--firrtl-layer 'Verification.*'` on the CLI or
 `GRHSIM_FIRRTL_LAYERS='Verification.*'` through DiffTest to include the
 whole declared verification tree. Exact layer paths still select only the
@@ -130,7 +149,8 @@ make -j8 emu GRHSIM=1 CHISEL_TARGET=systemverilog WITH_CHISELDB=0 WITH_CONSTANTI
 ```
 
 The same CoreMark, waveform and snapshot commands below work with both
-inputs. Omit `CHISEL_TARGET` to use the mixed FIRRTL + SV input.
+inputs when the corresponding features are enabled. Use
+`CHISEL_TARGET=chirrtl` for the mixed FIRRTL + SV input on V3.
 
 ## 4. Run CoreMark
 
@@ -141,7 +161,7 @@ ref=ready-to-run/riscv64-nemu-interpreter-so
 ```
 
 Look for `Difftest enabled.` and `HIT GOOD TRAP at pc = 0x80001ca0`.
-Our run completed 663,692 instructions in 301,713 guest cycles.
+The V2 example completed 663,692 instructions in 301,713 guest cycles.
 `-b` and `-e` set the logging window. To stop early during debugging,
 add `-C 20000` for a 20,000-cycle limit.
 
@@ -157,7 +177,8 @@ to a built DRAMsim3 checkout and add `WITH_DRAMSIM3=1` to the build.
 
 ## Record a cycle window
 
-The standard GRHSIM emulator includes waveform and snapshot support.
+For the V3 example, rebuild with `EMU_TRACE=fst` instead of `EMU_TRACE=0`
+to enable waveforms. Add `EMU_SNAPSHOT=1` if you also need snapshots.
 DiffTest selects `GRHSIM_TRACE_LEVEL=default` for enabled FST builds.
 Use `EMU_TRACE_ALL=1` to include underscore-prefixed internal nets or
 `GRHSIM_TRACE_LEVEL=state-only` to skip waveform reconstruction. An

@@ -3,6 +3,12 @@
 GRHSIM uses [Wolvrix](https://github.com/Wolf-Tungsten/wolvrix) to turn
 mixed FIRRTL, SystemVerilog and Verilog designs into two-state C++20 models.
 
+**v0.4.0 highlights:** GRHSIM now groups simulation threads by shared
+cache. Use [`--threads 16` or `--threads 2x8`](docs/model.md#simulation-threads)
+to let GRHSIM choose the layout or specify two groups of eight cores.
+See the [Kunminghu V3 results](#4-performance) for simulation throughput
+and build times from Chisel to a linked emulator.
+
 [1. Install](#1-install) · [2. Quick start](#2-quick-start) · [3. User Guide](#3-user-guide) · [4. Performance](#4-performance)
 
 ## 1. Install
@@ -17,13 +23,13 @@ Choose one installation method.
 
 ### 1.1 Install a prebuilt wheel
 
-Download a wheel from [GitHub Releases](https://github.com/Wolf-Tungsten/grhsim/releases/latest)
-or install v0.3.1 directly in a CPython 3.10 environment on x86-64 Linux
-with glibc 2.35 or newer. We test on Ubuntu 22.04 with Clang 22.1.8,
-GNU Make and `zlib1g-dev`.
+Download a wheel from [GitHub Releases](https://github.com/Wolf-Tungsten/grhsim/releases/latest).
+The wheel targets CPython 3.10 on x86-64 Linux with glibc 2.35 or newer.
+We test on Ubuntu 22.04 with Clang 22.1.8, GNU Make and `zlib1g-dev`.
+To install v0.4.0 directly, run:
 
 ```sh
-python3 -m pip install https://github.com/Wolf-Tungsten/grhsim/releases/download/v0.3.1/grhsim-0.3.1-cp310-cp310-manylinux_2_35_x86_64.whl
+python3 -m pip install https://github.com/Wolf-Tungsten/grhsim/releases/download/v0.4.0/grhsim-0.4.0-cp310-cp310-manylinux_2_35_x86_64.whl
 grhsim --version
 grhsim-coverage --help
 ```
@@ -58,7 +64,7 @@ XiangShan has [additional dependencies](docs/xiangshan.md).
 ```sh
 sudo apt update
 sudo apt install -y bash git ca-certificates build-essential cmake ninja-build pkg-config clang \
-    python3 python3-venv python3-pip python3-dev zlib1g-dev libhwloc-dev
+    python3 python3-venv python3-pip python3-dev zlib1g-dev
 ```
 
 GRHSIM uses `clang` and `clang++` by default. To use a separate LLVM
@@ -256,8 +262,9 @@ grhsim-coverage --help
 
 ## 4. Performance
 
-GRHSIM **0.3.1R22** (source build) reached **29.112 kHz** at 16 threads
-on XiangShan **Kunminghu V3** (`002fcf7cce`), **5.08×** Verilator's rate.
+The [v0.4.0 source build](docs/benchmarks.md#december-25-single-process-comparison)
+reached **29.112 kHz** at 16 threads on XiangShan **Kunminghu V3**
+(`002fcf7cce`), **5.08×** Verilator's rate.
 We ran two iterations of CoreMark on one simulated core, using an AMD
 Ryzen 9 7950X3D, Clang 22.1.8 and large pages, without PGO or BOLT.
 
@@ -275,27 +282,34 @@ each 1T baseline. GSIM simulates with one thread.
 | 8T | Verilator 5.054 | **25.798** | 3.908 | **6.60×** |
 | 16T | Verilator 5.054 | **29.112** | 5.726 | **5.08×** |
 
-Going from 8T on one CCD to 16T across both CCDs increased throughput
-by **12.8%** for GRHSIM and **46.5%** for Verilator.
+We're working to improve how GRHSIM scales across CCDs. At 16 threads,
+GRHSIM still delivers **5.08×** Verilator's throughput on this workload.
 
 All seven binaries passed NEMU DiffTest and matched all 445,633 commit
 records. GRHSIM and Verilator also matched all RTL counters. GSIM
 reported one fewer guest cycle and 18 different link-credit values.
 
-### Clean build time
+### Build time from Chisel to `emu`
 
-Each measurement covers one clean XiangShan DiffTest build (`make -j22`)
-from prepared RTL to the linked `emu`, including C++ generation,
-compilation and linking. The thread count selects the simulation model,
-not the number of build jobs.
+GRHSIM reads FIRRTL directly. Generating FIRRTL took **85.15 s** on
+average, a **4.24×** speedup over generating split SystemVerilog for
+Verilator (**360.88 s**, including **274.62 s** in `firtool`).
 
-| Threads | Baseline | GRHSIM (s) | Baseline (s) | Time saved |
-| --- | --- | ---: | ---: | ---: |
-| 1T | GSIM `4ffac76` | **354.32** | 996.97 | **64.5%** |
-| 1T | Verilator 5.054 | **354.32** | 428.13 | **17.2%** |
-| 8T | Verilator 5.054 | **372.07** | 464.16 | **19.8%** |
-| 16T | Verilator 5.054 | **378.31** | 466.24 | **18.9%** |
+Each total adds the mean of two RTL generation runs to one clean
+DiffTest build from RTL to the linked `emu` (`make -j22`). Threads are
+simulation threads. Build speedup is Verilator time divided by GRHSIM time.
+
+| Threads | GRHSIM (s) | Verilator 5.054 (s) | GRHSIM build speedup |
+| --- | ---: | ---: | ---: |
+| 1T | 439.47 | 789.01 | **1.80×** |
+| 8T | 457.22 | 825.04 | **1.80×** |
+| 16T | 463.46 | 827.12 | **1.78×** |
+
+Starting from **prepared FIRRTL and DiffTest interfaces**, GRHSIM built
+the 1T emulator in 354.32 s versus 996.97 s for GSIM `4ffac76`, a
+**2.81×** speedup. This comparison excludes Chisel because GSIM requires
+a separate elaboration for its DiffTest interface.
 
 [Method, build breakdown and correctness](docs/benchmarks.md) ·
-[Raw measurements](benchmarks/coremark-r22.csv) ·
+[Simulation and RTL-to-`emu` measurements](benchmarks/coremark-r22.csv) ·
 [Earlier eight-process and PGO results](docs/benchmarks.md#december-23-eight-process-comparison)

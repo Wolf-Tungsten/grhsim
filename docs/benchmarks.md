@@ -7,8 +7,9 @@ different workload revision and timing method.
 
 ## December 25: single-process comparison
 
-On December 25, 2026, we measured the **0.3.1R22 source build** (GRHSIM
-`cc97ee6`, Wolvrix `e157bc77`), not the published 0.3.1 wheel. Each run simulates one
+On December 25, 2026, we measured the **v0.4.0 simulation engine** from source
+(internal revision `0.3.1R22`, GRHSIM `cc97ee6`, Wolvrix `e157bc77`).
+The results are not wheel measurements. Each run simulates one
 Kunminghu V3 core (`DefaultConfig`) executing `coremark-2-iteration.bin`.
 The thread count is the number of host threads for **one** simulation,
 not the number of DUT cores, parallel jobs or independent processes.
@@ -60,18 +61,40 @@ huge pages, in KiB.
 
 ### Timing a build
 
-Each build used an empty simulator output directory, the XiangShan
-`emu` or `gsim` target with `-j22`, its bundled DiffTest backend and
-no compiler cache. Time starts with prepared RTL and DiffTest interfaces
-and ends at the linked `emu`. It includes model generation, host code,
-C++ compilation and linking, but excludes installing tools, Chisel
-elaboration, FIRRTL-to-SV conversion and building DRAMsim3. In particular,
-Verilator starts with SV already available. These are **single build
-observations**: a separate single-thread reference trace ran during the
-16T GRHSIM build and part of its 8T build. No builds overlapped the
-timed simulations.
+The [Chisel-to-`emu` totals](../README.md#build-time-from-chisel-to-emu)
+sum two separately timed stages: mean RTL generation time and one clean
+simulator build. They are not single end-to-end runs. Build speedup is
+baseline wall time divided by GRHSIM wall time for the same stages.
+We exclude tool installation and building the DRAMsim3 library.
 
-| Simulator | Simulation threads | Generate C++ (s) | Remaining build (s) | Total (s) |
+#### Chisel to RTL
+
+We timed XiangShan's Make targets one at a time in FIRRTL, SV, SV,
+FIRRTL order, with fresh output directories and a warm Scala compilation
+cache. Both paths used one `DefaultConfig` core, a 60 GiB JVM heap and
+DRAMsim3, with ChiselDB and Constantin disabled.
+
+| Stage | Run 1 (s) | Run 2 (s) | Mean (s) |
+| --- | ---: | ---: | ---: |
+| Chisel → FIRRTL (`make sim-chirrtl`) | 83.63 | 86.66 | **85.15** |
+| Chisel → split SV (`make sim-verilog`) | 359.97 | 361.78 | **360.88** |
+| Of which: `firtool` | 273.36 | 275.88 | 274.62 |
+
+The SV times include `firtool-1.162.0-param` and Make's postprocessing.
+We timed the `firtool` subprocess separately for the breakdown only.
+GRHSIM skips this conversion, giving a **4.24×** speedup for RTL generation.
+
+#### Prepared RTL to linked `emu`
+
+Each build started with RTL and DiffTest interfaces ready, an empty
+simulator output directory and no compiler cache. We used XiangShan's
+`emu` or `gsim` target with `-j22` and its bundled DiffTest backend.
+The [CSV](../benchmarks/coremark-r22.csv) column `build_total_s` covers
+only this stage. A separate single-thread reference trace ran during the
+16T GRHSIM build and part of its 8T build. No builds overlapped the timed
+simulations.
+
+| Simulator | Simulation threads | Generate C++ (s) | Remaining build (s) | RTL → `emu` (s) |
 | --- | ---: | ---: | ---: | ---: |
 | GRHSIM | 1 | 318.71 | 35.61 | 354.32 |
 | GSIM | 1 | 676.62 | 320.35 | 996.97 |
@@ -81,10 +104,15 @@ timed simulations.
 | GRHSIM | 16 | 328.62 | 49.69 | 378.31 |
 | Verilator | 16 | 273.05 | 193.19 | 466.24 |
 
-Generation is the backend's reported wall time. The remainder is the
-outer Make invocation's wall time minus generation, so it includes build
-overhead as well as compilation and linking. Verilator generated C++
-sooner, but GRHSIM finished the complete build sooner at 1T, 8T and 16T.
+Generation is the backend's reported wall time. The remainder includes
+compilation, linking and Make overhead. At 16T, the Chisel-to-`emu` totals
+are 85.15 + 378.31 = **463.46 s** for GRHSIM and 360.88 + 466.24 =
+**827.12 s** for Verilator, a **1.78×** build speedup. With prepared RTL
+alone the speedup is **1.23×** (466.24 / 378.31).
+
+GSIM requires a separate `GSIM=1` elaboration for its DiffTest interface.
+We compare only the prepared-input stage at 1T: 996.97 / 354.32 =
+**2.81×**. We do not assign GRHSIM's elaboration time to GSIM.
 
 ### Correctness checks
 
