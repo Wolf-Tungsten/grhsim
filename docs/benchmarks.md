@@ -1,9 +1,119 @@
 # XiangShan Kunminghu V3 CoreMark results
 
 See the [performance tables](../README.md#4-performance) and the
-[per-run data](../benchmarks/coremark.csv).
+[R22 measurements](../benchmarks/coremark-r22.csv). The older
+[eight-process results](#december-23-eight-process-comparison) use a
+different workload revision and timing method.
 
-## Functional comparison
+## December 25: single-process comparison
+
+On December 25, 2026, we measured the **0.3.1R22 source build** (GRHSIM
+`cc97ee6`, Wolvrix `e157bc77`), not the published 0.3.1 wheel. Each run simulates one
+Kunminghu V3 core (`DefaultConfig`) executing `coremark-2-iteration.bin`.
+The thread count is the number of host threads for **one** simulation,
+not the number of DUT cores, parallel jobs or independent processes.
+
+### Inputs and tools
+
+- XiangShan `002fcf7cce` with its own DiffTest `b9b1636a9` and
+  ready-to-run `ace0e3f05` (CoreMark and the NEMU interpreter).
+  We used DRAMsim3 `1d2a9bf` with `XiangShan.ini`.
+- One elaboration produced split SystemVerilog and the shared
+  `SimTop.fir` (SHA-256
+  `d843fcb7aabd0167ad3fed6a70d94261f3337fa3aa35c559e926b5961580e4e8`).
+  GRHSIM read the FIRRTL and Verilog helpers with
+  `--firrtl-layer Verification.Assert`. Verilator 5.054 read the split
+  SV with assertions and zero initialization. GSIM `4ffac76` read the
+  same FIRRTL with `--supernode-max-size=15 --cpp-max-size-KB=8192`.
+  Its DiffTest C++ interface came from a separate `GSIM=1` elaboration
+  (`--difftest-config G`), not a different model input.
+- Clang 22.1.8 compiled hot model code with
+  `-O3 -march=native -fno-strict-aliasing`. GRHSIM disabled LLVM's x86
+  conditional-move converter. Verilator disabled SLP vectorization for
+  fast code and used `-O0` for slow code. All executables used 2 MiB
+  linker alignment. No PGO, BOLT, waveform, coverage or snapshot builds.
+
+### Timing a simulation
+
+We ran one process at a time on a Ryzen 9 7950X3D, bound memory to NUMA
+node 0 and disabled address randomization. 1T used CPU 0, 8T used CPUs
+0–7 on the 96 MiB L3 CCD, and 16T used CPUs 0–15 across both CCDs
+(96 and 32 MiB). No simulation used SMT siblings. Both multithreaded
+backends used `--threads-dpi all`. GRHSIM pinned one thread per core
+(one group of eight or two groups of eight); Verilator scheduled its
+threads within the same CPU set. GSIM's `--threads` controls parsing,
+not simulation.
+
+Each pair ran in A–B–B–A order, with GRHSIM first and last. We warmed
+executable pages before each run and sampled thread placement, NUMA
+policy and file-backed huge pages during the run. Wall time spans
+process launch through exit, including startup, NEMU DiffTest, DRAMsim3
+and shutdown. Commit traces were collected separately. For each binary,
+divide its reported guest cycles by the mean of its two wall times in
+seconds and by 1,000 to get kHz. Ratios use unrounded values. Each
+[CSV row](../benchmarks/coremark-r22.csv) records both runs of one
+binary. `text_pmd_kib` is the amount of executable text mapped with
+huge pages, in KiB.
+
+### Timing a build
+
+Each build used an empty simulator output directory, the XiangShan
+`emu` or `gsim` target with `-j22`, its bundled DiffTest backend and
+no compiler cache. Time starts with prepared RTL and DiffTest interfaces
+and ends at the linked `emu`. It includes model generation, host code,
+C++ compilation and linking, but excludes installing tools, Chisel
+elaboration, FIRRTL-to-SV conversion and building DRAMsim3. In particular,
+Verilator starts with SV already available. These are **single build
+observations**: a separate single-thread reference trace ran during the
+16T GRHSIM build and part of its 8T build. No builds overlapped the
+timed simulations.
+
+| Simulator | Simulation threads | Generate C++ (s) | Remaining build (s) | Total (s) |
+| --- | ---: | ---: | ---: | ---: |
+| GRHSIM | 1 | 318.71 | 35.61 | 354.32 |
+| GSIM | 1 | 676.62 | 320.35 | 996.97 |
+| GRHSIM | 8 | 324.00 | 48.07 | 372.07 |
+| Verilator | 8 | 273.05 | 191.11 | 464.16 |
+| GRHSIM | 16 | 328.62 | 49.69 | 378.31 |
+| Verilator | 16 | 273.05 | 193.19 | 466.24 |
+
+Generation is the backend's reported wall time. The remainder is the
+outer Make invocation's wall time minus generation, so it includes build
+overhead as well as compilation and linking. Verilator generated C++
+sooner, but GRHSIM finished the complete build sooner at both 8T and 16T.
+
+### Correctness checks
+
+All six timed binaries passed NEMU DiffTest and reached `HIT GOOD TRAP`
+at `0x80001ca0`. Separate traces matched the Verilator 1T reference on
+all 445,633 commit records in order (SHA-256
+`eef6b3d4373975cb7e79e09a515ae8728fbdcd3aad4f2f390383d6318f1d034c`).
+The reference used `-O1` and was not timed for the comparison.
+All reported 663,692 instructions, 297,301 core cycles and 2,242 ms of
+guest time, with the same five CRCs and identical DRAMsim3 output
+(121 and 120 reads, no writes).
+
+GRHSIM and Verilator agreed on 297,307 guest cycles and all 35,449
+RTL counter records. GSIM reported 297,306 guest cycles. Grouping its
+counters by timestamp, instance and name, 7 groups differed only in
+order and 8 ROB latency values differed only in signed versus unsigned
+64-bit printing. **18 link-credit values still differed**. Matching the
+commit stream does not imply identical internal counters.
+
+## December 23: eight-process comparison
+
+The [December 23 raw data](../benchmarks/coremark.csv) include the
+earlier trained and untrained builds. The 1T rows measure eight
+simulations running concurrently; the 8T rows measure one simulation.
+These results are not the baseline for the December 25 speedups.
+
+| Simulator | 1T, eight processes (kHz each) | 1T, eight processes with PGO + BOLT (kHz each) | 8T, one process (kHz) |
+| --- | ---: | ---: | ---: |
+| GRHSIM | 4.472 | 5.796 | 22.045 |
+| Verilator 5.054 | 0.614 | — | 4.119 |
+| GSIM | 1.949 | 3.099 | — |
+
+### Functional comparison
 
 All seven binaries passed NEMU DiffTest and reached `HIT GOOD TRAP` at
 `0x80001ca0`. Separate trace runs produced the same 445,746 commit records
@@ -27,7 +137,7 @@ We checked each timed process for the same exit status, instruction and
 cycle counts as its trace run, the same DRAM traffic, 2,250 ms of guest
 time and five CoreMark CRCs (`e9f5`, `e714`, `1fd7`, `8e3a`, `72be`).
 
-## Measurement method
+### Measurement method
 
 We ran the tests on December 23, 2026. Each configuration uses
 the same two-iteration CoreMark image on a single
@@ -64,7 +174,7 @@ simulator startup, NEMU DiffTest, DRAMsim3 and shutdown.
   collect branch samples on that build with `perf`, and apply LLVM BOLT.
   The optimized results describe the same workload used for training.
 
-### Build details
+### Earlier build details
 
 - GRHSIM `ee96d61` uses Wolvrix `633a7fcc` and
   `--firrtl-layer Verification.Assert`. Both thread counts start from the

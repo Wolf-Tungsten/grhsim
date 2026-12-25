@@ -256,42 +256,43 @@ grhsim-coverage --help
 
 ## 4. Performance
 
-On XiangShan **Kunminghu V3** running two iterations of CoreMark,
-GRHSIM reached **22.045 kHz** with eight threads, **5.35×** Verilator
-5.054's eight-thread rate. Both ran on the same eight physical cores
-of an AMD Ryzen 9 7950X3D with 96 MiB of shared L3 cache.
+GRHSIM **0.3.1R22** (source build) reached **29.112 kHz** at 16 threads
+on XiangShan **Kunminghu V3** (`002fcf7cce`), **5.08×** Verilator's rate.
+We ran two iterations of CoreMark on one simulated core, using an AMD
+Ryzen 9 7950X3D, Clang 22.1.8 and large pages, without PGO or BOLT.
 
-All rates are **kHz per process**, averaged over three runs. For **1T**, each batch runs eight
-single-threaded simulations concurrently. For **8T**, one simulation
-uses all eight cores. Compare simulators at the same thread count.
-The 1T rate includes contention from the other seven processes.
+### Simulation speed
 
-### Large pages, no PGO or BOLT
+Each row compares one process at a time on the same physical cores.
+Rates use the mean wall time of two runs, including startup, NEMU
+DiffTest, DRAMsim3 and shutdown. GSIM simulates with one thread.
 
-| Simulator | 1T (kHz per process) | 8T (kHz) |
-| --- | ---: | ---: |
-| Verilator 5.054 (SV) | 0.614 | 4.119 |
-| GRHSIM (FIRRTL + SV) | **4.472** | **22.045** |
-| GSIM (FIRRTL) | 1.949 | — |
+| Threads | Baseline | GRHSIM (kHz) | Baseline (kHz) | GRHSIM speedup |
+| --- | --- | ---: | ---: | ---: |
+| 1T | GSIM `4ffac76` | **5.387** | 2.030 | **2.65×** |
+| 8T | Verilator 5.054 | **25.798** | 3.908 | **6.60×** |
+| 16T | Verilator 5.054 | **29.112** | 5.726 | **5.08×** |
 
-In the eight-process batches, GRHSIM delivered **2.30×** GSIM's rate
-and **7.28×** Verilator's rate.
+Going from 8T on one CCD to 16T across both CCDs increased throughput
+by **12.8%** for GRHSIM and **46.5%** for Verilator.
 
-### Large pages with PGO and BOLT
+All six binaries passed NEMU DiffTest and matched all 445,633 commit
+records. GRHSIM and Verilator also matched all RTL counters. GSIM
+reported one fewer guest cycle and 18 different link-credit values.
 
-Each simulator used its own CoreMark profiles. The same eight-process
-test gave GRHSIM **1.87×** GSIM's rate.
+### Clean build time
 
-| Simulator | 1T (kHz per process) |
-| --- | ---: |
-| GRHSIM (FIRRTL + SV) | **5.796** |
-| GSIM (FIRRTL) | 3.099 |
+Each measurement covers one clean XiangShan DiffTest build (`make -j22`)
+from prepared RTL to the linked `emu`, including C++ generation,
+compilation and linking. The thread count selects the simulation model,
+not the number of build jobs.
 
-All seven binaries passed NEMU DiffTest and matched the same 445,746
-commit records. GSIM reported one fewer guest cycle and 26 different
-RTL counter values. Timing excludes builds, profiling and page warm-up.
-Means and ratios use unrounded rates.
+| Threads | Baseline | GRHSIM (s) | Baseline (s) | Time saved |
+| --- | --- | ---: | ---: | ---: |
+| 1T | GSIM `4ffac76` | **354.32** | 996.97 | **64.5%** |
+| 8T | Verilator 5.054 | **372.07** | 464.16 | **19.8%** |
+| 16T | Verilator 5.054 | **378.31** | 466.24 | **18.9%** |
 
-[Inputs, correctness checks and timing method](docs/benchmarks.md) ·
-[Raw results](benchmarks/coremark.csv) ·
-[Historical build time and memory](docs/benchmarks.md#historical-build-time-and-peak-memory)
+[Method, build breakdown and correctness](docs/benchmarks.md) ·
+[Raw measurements](benchmarks/coremark-r22.csv) ·
+[Earlier eight-process and PGO results](docs/benchmarks.md#december-23-eight-process-comparison)
