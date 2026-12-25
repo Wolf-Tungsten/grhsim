@@ -4,7 +4,7 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "grhsim"
-version = "0.3.1"
+version = "0.4.0"
 description = "High-performance RTL simulator for large-scale designs"
 requires-python = ">=3.10"
 license = {file = "../LICENSE"}
