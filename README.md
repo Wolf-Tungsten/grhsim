@@ -265,18 +265,20 @@ Ryzen 9 7950X3D, Clang 22.1.8 and large pages, without PGO or BOLT.
 
 Each row compares one process at a time on the same physical cores.
 Rates use the mean wall time of two runs, including startup, NEMU
-DiffTest, DRAMsim3 and shutdown. GSIM simulates with one thread.
+DiffTest, DRAMsim3 and shutdown. We timed GRHSIM separately against
+each 1T baseline. GSIM simulates with one thread.
 
 | Threads | Baseline | GRHSIM (kHz) | Baseline (kHz) | GRHSIM speedup |
 | --- | --- | ---: | ---: | ---: |
 | 1T | GSIM `4ffac76` | **5.387** | 2.030 | **2.65×** |
+| 1T | Verilator 5.054 | **5.388** | 0.693 | **7.77×** |
 | 8T | Verilator 5.054 | **25.798** | 3.908 | **6.60×** |
 | 16T | Verilator 5.054 | **29.112** | 5.726 | **5.08×** |
 
 Going from 8T on one CCD to 16T across both CCDs increased throughput
 by **12.8%** for GRHSIM and **46.5%** for Verilator.
 
-All six binaries passed NEMU DiffTest and matched all 445,633 commit
+All seven binaries passed NEMU DiffTest and matched all 445,633 commit
 records. GRHSIM and Verilator also matched all RTL counters. GSIM
 reported one fewer guest cycle and 18 different link-credit values.
 
@@ -290,6 +292,7 @@ not the number of build jobs.
 | Threads | Baseline | GRHSIM (s) | Baseline (s) | Time saved |
 | --- | --- | ---: | ---: | ---: |
 | 1T | GSIM `4ffac76` | **354.32** | 996.97 | **64.5%** |
+| 1T | Verilator 5.054 | **354.32** | 428.13 | **17.2%** |
 | 8T | Verilator 5.054 | **372.07** | 464.16 | **19.8%** |
 | 16T | Verilator 5.054 | **378.31** | 466.24 | **18.9%** |
 

@@ -44,7 +44,9 @@ backends used `--threads-dpi all`. GRHSIM pinned one thread per core
 threads within the same CPU set. GSIM's `--threads` controls parsing,
 not simulation.
 
-Each pair ran in A–B–B–A order, with GRHSIM first and last. We warmed
+Each pair ran in A–B–B–A order, with GRHSIM first and last. We ran
+separate 1T pairs against GSIM and Verilator, reusing the same GRHSIM
+binary but measuring its wall time again for each pair. We warmed
 executable pages before each run and sampled thread placement, NUMA
 policy and file-backed huge pages during the run. Wall time spans
 process launch through exit, including startup, NEMU DiffTest, DRAMsim3
@@ -52,7 +54,8 @@ and shutdown. Commit traces were collected separately. For each binary,
 divide its reported guest cycles by the mean of its two wall times in
 seconds and by 1,000 to get kHz. Ratios use unrounded values. Each
 [CSV row](../benchmarks/coremark-r22.csv) records both runs of one
-binary. `text_pmd_kib` is the amount of executable text mapped with
+binary in a pair. Match rows by `threads` and `baseline` to calculate
+speedups. `text_pmd_kib` is the amount of executable text mapped with
 huge pages, in KiB.
 
 ### Timing a build
@@ -72,6 +75,7 @@ timed simulations.
 | --- | ---: | ---: | ---: | ---: |
 | GRHSIM | 1 | 318.71 | 35.61 | 354.32 |
 | GSIM | 1 | 676.62 | 320.35 | 996.97 |
+| Verilator | 1 | 224.75 | 203.38 | 428.13 |
 | GRHSIM | 8 | 324.00 | 48.07 | 372.07 |
 | Verilator | 8 | 273.05 | 191.11 | 464.16 |
 | GRHSIM | 16 | 328.62 | 49.69 | 378.31 |
@@ -80,15 +84,16 @@ timed simulations.
 Generation is the backend's reported wall time. The remainder is the
 outer Make invocation's wall time minus generation, so it includes build
 overhead as well as compilation and linking. Verilator generated C++
-sooner, but GRHSIM finished the complete build sooner at both 8T and 16T.
+sooner, but GRHSIM finished the complete build sooner at 1T, 8T and 16T.
 
 ### Correctness checks
 
-All six timed binaries passed NEMU DiffTest and reached `HIT GOOD TRAP`
+All seven timed binaries passed NEMU DiffTest and reached `HIT GOOD TRAP`
 at `0x80001ca0`. Separate traces matched the Verilator 1T reference on
 all 445,633 commit records in order (SHA-256
 `eef6b3d4373975cb7e79e09a515ae8728fbdcd3aad4f2f390383d6318f1d034c`).
-The reference used `-O1` and was not timed for the comparison.
+The Verilator 1T reference used `-O1` for correctness checks only.
+The timed 1T build used the same `-O3` fast-code flags as 8T and 16T.
 All reported 663,692 instructions, 297,301 core cycles and 2,242 ms of
 guest time, with the same five CRCs and identical DRAMsim3 output
 (121 and 120 reads, no writes).
