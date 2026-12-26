@@ -5,7 +5,8 @@ mixed FIRRTL, SystemVerilog and Verilog designs into two-state C++20 models.
 
 **v0.5.0 highlights:** [FST tracing](docs/waveform.md) now reuses unchanged
 values and shares handles across aliases. The default scope skips large
-declarations; use `--trace-level all` to include them. Generated models
+declarations; use `--trace-level all` to include them. Trace levels control
+what the observer tries to reconstruct, not simulation optimizations. Generated models
 also support [LightSSS replay on Linux](docs/xiangshan.md#lightsss-replay)
 with a compatible DiffTest adapter. Rebuild with `EMU_TRACE=fst` before
 using `--enable-fork`.

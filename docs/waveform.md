@@ -224,14 +224,21 @@ near the failing cycle.
 ## Cost and missing signals
 
 Deep tracing uses a second frontend pass to generate a separate observer.
-It increases generation time, memory and compilation work. For ordinary
-waveform-only runs, reconstruction happens at dump time. The first
+This increases generation time, memory use and compilation work.
+Trace levels select what the observer tries to recover, not which
+optimizations the simulator may use. Even `all` can omit a register that
+has no remaining readers or a latch removed by clock-gate folding.
+Before sampling internal signals the observer completes any pending
+falling edge. Opening an FST does not change the model's clock fast path.
+For ordinary waveform-only runs, reconstruction happens at dump time. The first
 sample evaluates every selected block. Later samples can reuse its results
 when the inputs and retained state it reads are unchanged. Reopening the
 waveform starts a fresh sample sequence.
 
 If a signal is missing, check the level, the instance path and
-`debug-unavailable.tsv` in the model directory. The observer cannot
+`debug-unavailable.tsv` in the model directory. If all matched internal
+nets are unavailable, the FST still contains ports and retained state.
+A named filter that matches no net remains an error. The observer cannot
 safely replay external side effects such as DPI calls. For a discarded
 deterministic register, try `--debug-history` and call `debug.eval()`
 from initialization, even outside the capture window. This adds work
