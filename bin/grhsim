@@ -109,7 +109,7 @@ AI agent instructions (read the GRHSIM skill):
                         help="enable a FIRRTL layer and its ancestors (repeatable), append .* for descendants")
     parser.add_argument("--trace-fst", action="store_true", help="emit on-demand FST waveform support")
     parser.add_argument("--trace-level", choices=("state-only", "default", "all"),
-                        help="FST signal selection (default hides underscore-prefixed nets and scopes)")
+                        help="FST selection (default skips private nets, large memories and very wide signals)")
     parser.add_argument("--trace-all", action="store_true", help="include named internal nets in FST")
     parser.add_argument("--trace-match", action="append", default=[], metavar="GLOB",
                         help="trace matching internal net paths in addition to ports and state (repeatable)")
@@ -220,7 +220,8 @@ def parse_args():
         sys.exit(0)
     kinds = [kind for kind in ("line", "branch", "fsm")
              if args.coverage or getattr(args, "coverage_" + kind) or (kind == "fsm" and args.fsm)]
-    for key in ("NETS", "HIDE_UNDERSCORE", "COVERAGE", "FSMS", "COVERAGE_MODULES", "BINDINGS", "DEEP_TRACE", "HISTORY"):
+    for key in ("NETS", "HIDE_UNDERSCORE", "TRACE_LIMITS", "COVERAGE", "FSMS",
+                "COVERAGE_MODULES", "BINDINGS", "DEEP_TRACE", "HISTORY"):
         os.environ.pop("WOLVRIX_GRHSIM_" + key, None)
     if args.trace_level:
         if args.trace_all and args.trace_level != "all":
@@ -273,10 +274,14 @@ def parse_args():
         parser.error(str(error))
     if not sources:
         parser.error("provide source files or a file list with -f or -F")
+    mixed = any(source["language"] == "firrtl" for source in sources)
+    if args.trace_level == "default" and not args.trace_match:
+        os.environ["WOLVRIX_GRHSIM_TRACE_LIMITS"] = "mixed" if mixed else "sv"
     # Honor the same disabled SRAM read policy as the generated SV wrappers.
     defines = {part.partition("=")[0] for opt in flags if opt.startswith(("-D", "+define+"))
                for part in (opt[2:] if opt.startswith("-D") else opt[8:]).split("+")}
-    model_options = dict(backdoor=args.backdoor, sim_threads=args.threads, threads_dpi=args.threads_dpi)
+    model_options = dict(backdoor=args.backdoor, sim_threads=args.threads, threads_dpi=args.threads_dpi,
+                         retain_unread=args.trace_all and not mixed and not args.debug_history)
     return args.top_module, args.output, model_options, dict(
         sources=sources, tops=[args.top_module], slang_args=flags,
         firrtl_options={"resource_roots": includes, "lower_threads": 4, "invalid_policy": "firtool",
@@ -298,7 +303,9 @@ def reconstruct_flat(run, common):
     run("grhsim-reconstruct-verify", common[0])
 
 
-def simplify_model(run, common):
+def simplify_model(run, common, *, retain_unread=False):
+    state_options = ("-unread=0",) if retain_unread else ()
+
     # Bound cross-pass convergence on long pipelines.
     def fold():
         return run("grhsim-simplify-fold", *common, "-require-dead-operation")
@@ -307,7 +314,7 @@ def simplify_model(run, common):
         changed = fold()
         changed |= run("grhsim-simplify-share", *common)
         changed |= run("grhsim-simplify-cheapen", *common)
-        state_changed = run("grhsim-simplify-state", *common)
+        state_changed = run("grhsim-simplify-state", *common, *state_options)
         if not changed and not state_changed:
             break
     else:
@@ -344,7 +351,8 @@ def partition_model(run, common, sim_threads, threads_dpi, *, capacity=None, eps
     run("grhsim-partition-verify-events", *common, "-in-memory")
 
 
-def generate(session, top, request, output, reconstruct=None, *, backdoor=False, sim_threads=1, threads_dpi="none"):
+def generate(session, top, request, output, reconstruct=None, *, backdoor=False, sim_threads=1,
+             threads_dpi="none", retain_unread=False):
     design = "design.main"
     print(f"grhsim: reading {len(request['sources'])} source(s) for {top}", flush=True)
     session.read_sources(**request, out_design=design)
@@ -372,7 +380,7 @@ def generate(session, top, request, output, reconstruct=None, *, backdoor=False,
         run("grhsim-emit", *common, f"-reconstruct={reconstruct}", f"-output={output}")
         return
 
-    simplify_model(run, common)
+    simplify_model(run, common, retain_unread=retain_unread)
     reconstruct_flat(run, common)
     run("grhsim-simplify-verify", *common)
     print(f"grhsim: partitioning {top}", flush=True)

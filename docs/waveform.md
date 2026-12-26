@@ -79,8 +79,20 @@ store it. This explains the [missing state in the coverage report](coverage.md#t
 | Signal selection | Standalone generator | DiffTest with `EMU_TRACE=fst` |
 | --- | --- | --- |
 | Top ports and persistent model state | `--trace-fst` or `--trace-level state-only` | `GRHSIM_TRACE_LEVEL=state-only` |
-| Add recoverable named nets and submodule ports, excluding names and scopes starting with `_` | `--trace-level default` | `GRHSIM_TRACE_LEVEL=default` (implicit) |
-| Also include recoverable underscore-prefixed signals and scopes | `--trace-level all` or `--trace-all` | `GRHSIM_TRACE_LEVEL=all` or `EMU_TRACE_ALL=1` |
+| Ports, state and recoverable named nets, with the size limits below and no underscore-prefixed nets or scopes | `--trace-level default` | `GRHSIM_TRACE_LEVEL=default` (implicit) |
+| All ports, state and recoverable nets, including private names and large arrays | `--trace-level all` or `--trace-all` | `GRHSIM_TRACE_LEVEL=all` or `EMU_TRACE_ALL=1` |
+
+The unfiltered default follows Verilator's default limits of 4096 bits
+per declaration (including all array elements) and 32 unpacked elements
+per array for SV inputs. For designs
+with FIRRTL inputs, the array limit applies to FIRRTL memories, not to
+vectors that firtool can expand into individual SV signals. These limits
+apply to waveform declarations, not to simulation or text state dumps.
+An explicit `--trace-match` bypasses the size limits. Use `all` to inspect
+large memories without a filter.
+
+Multiple names can refer to the same FST handle. A reader should use
+each declaration's handle rather than its position in the hierarchy.
 
 The standalone generator omits FST support unless requested. Any trace
 level or `--trace-match` enables it. In DiffTest an explicit level takes
@@ -201,8 +213,9 @@ make -j8 emu GRHSIM=1 WITH_CHISELDB=0 WITH_CONSTANTIN=0 EMU_TRACE=fst \
     --dump-wave --wave-path="$PWD/build/entry.fst"
 ```
 
-`--dump-wave` samples falling edges. Use `--dump-wave-full` instead for
-both edges. A new window only needs another emulator invocation. Regenerate
+`--dump-wave` samples one edge per cycle outside reset. The edge depends
+on the DiffTest adapter revision. Use `--dump-wave-full` for both edges.
+A new window only needs another emulator invocation. Regenerate
 the model when changing the level or signal selection. For split SV, add
 `CHISEL_TARGET=systemverilog` and change `inner.instrUncache` to
 `inner_instrUncache`. For a late failure, [resume a snapshot](xiangshan.md#save-and-resume-coremark)

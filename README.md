@@ -3,11 +3,12 @@
 GRHSIM uses [Wolvrix](https://github.com/Wolf-Tungsten/wolvrix) to turn
 mixed FIRRTL, SystemVerilog and Verilog designs into two-state C++20 models.
 
-**v0.4.0 highlights:** GRHSIM now groups simulation threads by shared
-cache. Use [`--threads 16` or `--threads 2x8`](docs/model.md#simulation-threads)
-to let GRHSIM choose the layout or specify two groups of eight cores.
-See the [Kunminghu V3 results](#4-performance) for simulation throughput
-and build times from Chisel to a linked emulator.
+**v0.5.0 highlights:** [FST tracing](docs/waveform.md) now reuses unchanged
+values and shares handles across aliases. The default scope skips large
+declarations; use `--trace-level all` to include them. Generated models
+also support [LightSSS replay on Linux](docs/xiangshan.md#lightsss-replay)
+with a compatible DiffTest adapter. Rebuild with `EMU_TRACE=fst` before
+using `--enable-fork`.
 
 [1. Install](#1-install) · [2. Quick start](#2-quick-start) · [3. User Guide](#3-user-guide) · [4. Performance](#4-performance)
 
@@ -26,10 +27,10 @@ Choose one installation method.
 Download a wheel from [GitHub Releases](https://github.com/Wolf-Tungsten/grhsim/releases/latest).
 The wheel targets CPython 3.10 on x86-64 Linux with glibc 2.35 or newer.
 We test on Ubuntu 22.04 with Clang 22.1.8, GNU Make and `zlib1g-dev`.
-To install v0.4.0 directly, run:
+To install v0.5.0 directly, run:
 
 ```sh
-python3 -m pip install https://github.com/Wolf-Tungsten/grhsim/releases/download/v0.4.0/grhsim-0.4.0-cp310-cp310-manylinux_2_35_x86_64.whl
+python3 -m pip install https://github.com/Wolf-Tungsten/grhsim/releases/download/v0.5.0/grhsim-0.5.0-cp310-cp310-manylinux_2_35_x86_64.whl
 grhsim --version
 grhsim-coverage --help
 ```

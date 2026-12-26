@@ -114,6 +114,21 @@ The default `--threads-dpi none` keeps stateful DPI calls serialized. Use
 For [backdoor access](backdoor.md), combine `--threads` with `--backdoor`
 and access state from the host thread between completed `eval()` calls.
 
+### Process checkpoints on Linux
+
+For [LightSSS](xiangshan.md#lightsss-replay), the thread that constructed
+the model calls `prepare_fork()` between completed evaluations. This joins
+the model workers and restores the caller's CPU mask. Do not evaluate the
+model, call into it from DPI or open a waveform during this interval.
+After `fork()`, call `resume_after_fork()` once in the parent (also on
+failure) and once in each child that resumes simulation. A sleeping
+checkpoint can defer that call until wakeup. The single-threaded model
+provides the same methods as no-ops.
+
+The hooks do not reset simulation state or make other threads, external
+devices or open file streams safe to clone. Quiesce all other workers
+before forking. Open a new FST in the replaying child only.
+
 ## Use a file list
 
 For a larger design, put the source paths and input options in a text
