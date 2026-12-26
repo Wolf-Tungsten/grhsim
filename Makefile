@@ -14,6 +14,7 @@ export CC CXX
 .PHONY: py_install submodules
 py_install: submodules
 	"$(PYTHON)" -m venv "$(or $(realpath $(VENV)),$(VENV))"
+	"$(VENV)/bin/python" -m pip install "pip>=23.1"
 	"$(VENV)/bin/python" -m pip install --verbose --force-reinstall \
 		--config-settings=build-dir="$(CURDIR)/build/wolvrix" \
 		--config-settings='build.targets=wolvrix_python;wolvrix-libfst' ./wolvrix
