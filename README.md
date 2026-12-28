@@ -3,16 +3,16 @@
 GRHSIM uses [Wolvrix](https://github.com/Wolf-Tungsten/wolvrix) to turn
 mixed FIRRTL, SystemVerilog and Verilog designs into two-state C++20 models.
 
-**v0.6.0 highlights:** On Linux, `--threads 16` now uses the available
-physical cores and shared L3 caches to partition the model at generation
-time. No profiling run is required. For a specific layout, use
-`--threads 2x8` instead of `GRHSIM_CACHE_GROUPS`. Generated models use
-per-instance [runtime options](docs/model.md#simulation-threads) rather
-than environment variables. Regenerate and rebuild with Clang.
+**v0.6.1 highlights:** [FST waveforms](docs/waveform.md#read-the-instance-tree)
+now show module instances, generate scopes and port directions. Bundle fields
+use dots instead of `__DOT__`. The generator emits more compact trace tables
+and supports precompiled headers for debug code. Regenerate and rebuild
+models with Clang, then update saved viewer paths.
 
-The source build reached [36.731 kHz at 16 threads](#4-performance) on
-XiangShan Kunminghu V3. We also verified [FST tracing](docs/waveform.md)
-and [LightSSS replay](docs/xiangshan.md#lightsss-replay) at 1T, 8T and 16T.
+On XiangShan Kunminghu V3, we verified [LightSSS replay](docs/xiangshan.md#lightsss-replay)
+at 1T and 16T, including full-signal decoding of long replays. A 10,000-cycle
+microbench trace shrank from 40.4 MB to 34.1 MB with the same value changes.
+See [performance](#4-performance) for CoreMark results.
 
 [1. Install](#1-install) · [2. Quick start](#2-quick-start) · [3. User Guide](#3-user-guide) · [4. Performance](#4-performance)
 
@@ -31,10 +31,10 @@ Choose one installation method.
 Download a wheel from [GitHub Releases](https://github.com/Wolf-Tungsten/grhsim/releases/latest).
 The wheel targets CPython 3.10 on x86-64 Linux with glibc 2.35 or newer.
 We test on Ubuntu 22.04 with Clang 22.1.8, GNU Make and `zlib1g-dev`.
-To install v0.6.0 directly, run:
+To install v0.6.1 directly, run:
 
 ```sh
-python3 -m pip install https://github.com/Wolf-Tungsten/grhsim/releases/download/v0.6.0/grhsim-0.6.0-cp310-cp310-manylinux_2_35_x86_64.whl
+python3 -m pip install https://github.com/Wolf-Tungsten/grhsim/releases/download/v0.6.1/grhsim-0.6.1-cp310-cp310-manylinux_2_35_x86_64.whl
 grhsim --version
 grhsim-coverage --help
 ```
