@@ -5,6 +5,51 @@ See the [performance tables](../README.md#4-performance) and the
 [eight-process results](#december-23-eight-process-comparison) use a
 different workload revision and timing method.
 
+## December 28: source comparison
+
+On December 28, 2026, we reran the v0.5.0 binaries (GRHSIM
+`add3dc635a43`, Wolvrix `4aa64f46ff89`) against the development build
+(Wolvrix `58d1281a046a`). Both used XiangShan `869d375d11` and DiffTest
+`0a1c86716` (the same source tree as upstream `d68101d8e`).
+The workload was one simulated core running `coremark-2-iteration.bin`
+with NEMU DiffTest and DRAMsim3. All runs reached GOOD TRAP with 663,692
+instructions, 297,307 guest cycles and the same CoreMark CRCs and DRAM results.
+
+We used a Ryzen 9 7950X3D and Clang 22.1.8 with `-O3 -march=native`,
+no PGO or BOLT, and no waveform, snapshot or coverage instrumentation.
+Each simulation ran alone on physical cores 0, 0–7 or 0–15, respectively.
+We verified 2 MiB executable page mappings in both builds. Only the
+development build also requests huge pages for model data. The comparison
+measures the whole build, not the effect of partitioning alone.
+
+After one warm-up per binary, we timed v0.5.0, development, development,
+v0.5.0 in that order for each thread count. Rates are 297,307 guest cycles
+divided by the mean end-to-end wall time, including startup and shutdown.
+
+| Host threads | v0.5.0 runs (s) | Development runs (s) | v0.5.0 (kHz) | Development (kHz) |
+| --- | --- | --- | ---: | ---: |
+| 1T | 55.63713, 55.44065 | 52.07984, 51.93517 | 5.353 | 5.717 |
+| 8T | 11.46486, 11.45016 | 10.22078, 10.26845 | 25.949 | 29.021 |
+| 16T | 11.21335, 11.28302 | 8.11234, 8.07583 | 26.432 | 36.731 |
+
+The following 16T development builds started with prepared FIRRTL and
+DiffTest interfaces. We timed generation and used build timestamps for
+compilation and linking (`make -j18`). Other thread configurations built
+concurrently. The totals exclude Chisel elaboration and GRHSIM installation.
+
+| Trace support | Generation | Compile and link | Total | Peak generation RSS |
+| --- | ---: | ---: | ---: | ---: |
+| Off | 7:45 | 1:27 | 9:12 | 48.3 GiB |
+| FST (default scope) | 11:06 | 11:55 | 23:01 | 51.1 GiB |
+
+In separate FST-enabled tests, 1T, 8T and 16T matched all 445,633 CoreMark
+commit records with LightSSS on and off. Ordinary traces, single- and
+double-edge windows, and three fault replays matched across thread counts.
+Checkpoint rollover also reproduced the parent failure cycle. Against the
+older reference traces, all 4,641,336 shared fields matched by path, width,
+timestamp and value. Nine internal `SimTop.state` names were absent; the
+corresponding `SimTop.nets` paths remained observable in the ordinary trace.
+
 ## December 25: single-process comparison
 
 On December 25, 2026, we measured the **v0.4.0 simulation engine** from source

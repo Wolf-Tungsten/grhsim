@@ -69,7 +69,8 @@ sudo apt install -y bash git ca-certificates build-essential cmake ninja-build p
     python3 python3-venv python3-pip python3-dev zlib1g-dev
 ```
 
-GRHSIM uses `clang` and `clang++` by default. To use a separate LLVM
+GRHSIM requires Clang for generated models and ProgSynth tests. GCC is not
+supported. The default compilers are `clang` and `clang++`. To use a separate LLVM
 installation, put its `bin` directory first on `PATH` before running the
 installer. Use the same toolchain when compiling generated models.
 
@@ -264,13 +265,42 @@ grhsim-coverage --help
 
 ## 4. Performance
 
+### Current source vs. v0.5.0
+
+On December 28, 2026, the development build reached **36.731 kHz at 16T**
+on XiangShan Kunminghu V3 (`869d375d11`), **38.97% faster** than the
+v0.5.0 source build on the same workload. These are not wheel results.
+
+| Host threads | v0.5.0 (kHz) | Current source (kHz) | Throughput gain |
+| --- | ---: | ---: | ---: |
+| 1T | 5.353 | 5.717 | +6.79% |
+| 8T | 25.949 | 29.021 | +11.84% |
+| 16T | 26.432 | **36.731** | **+38.97%** |
+
+Each run simulated one core executing two CoreMark iterations with NEMU
+DiffTest and DRAMsim3. We used a Ryzen 9 7950X3D, Clang 22.1.8 and
+2 MiB code pages, without PGO, BOLT or tracing. The current build also
+requests large pages for model data by default. Moving from one CCD
+(8T) to two (16T) increased throughput by **26.57%**, versus **1.86%**
+for v0.5.0.
+
+Starting from prepared FIRRTL, the 16T build took **9 min 12 s** without
+tracing and **23 min 1 s** with FST support. Other builds ran concurrently;
+these are observed times, not isolated build benchmarks.
+See [timings, configuration and replay checks](docs/benchmarks.md#december-28-source-comparison).
+
+### Historical comparison with Verilator and GSIM
+
+The following results use an earlier XiangShan revision and should not
+be used to calculate speedups for the current build.
+
 The [v0.4.0 source build](docs/benchmarks.md#december-25-single-process-comparison)
 reached **29.112 kHz** at 16 threads on XiangShan **Kunminghu V3**
 (`002fcf7cce`), **5.08×** Verilator's rate.
 We ran two iterations of CoreMark on one simulated core, using an AMD
 Ryzen 9 7950X3D, Clang 22.1.8 and large pages, without PGO or BOLT.
 
-### Simulation speed
+#### Simulation speed
 
 Each row compares one process at a time on the same physical cores.
 Rates use the mean wall time of two runs, including startup, NEMU
@@ -284,14 +314,11 @@ each 1T baseline. GSIM simulates with one thread.
 | 8T | Verilator 5.054 | **25.798** | 3.908 | **6.60×** |
 | 16T | Verilator 5.054 | **29.112** | 5.726 | **5.08×** |
 
-We're working to improve how GRHSIM scales across CCDs. At 16 threads,
-GRHSIM still delivers **5.08×** Verilator's throughput on this workload.
-
 All seven binaries passed NEMU DiffTest and matched all 445,633 commit
 records. GRHSIM and Verilator also matched all RTL counters. GSIM
 reported one fewer guest cycle and 18 different link-credit values.
 
-### Build time from Chisel to `emu`
+#### Build time from Chisel to `emu`
 
 GRHSIM reads FIRRTL directly. Generating FIRRTL took **85.15 s** on
 average, a **4.24×** speedup over generating split SystemVerilog for
