@@ -58,6 +58,29 @@ example-debug:
 test-topology:
 	"$(PYTHON)" tests/topology.py
 
+TRACE_TEST_DIR ?= build/trace
+TRACE_TEST_PCH ?= 1
+.PHONY: test-trace test-trace-hierarchy
+test-trace: test-trace-hierarchy
+	$(MAKE) test-trace-hierarchy TRACE_HIER_DIR="$(TRACE_TEST_DIR)/state" TRACE_HIER_ARGS="--trace-level state-only"
+	$(MAKE) test-trace-hierarchy TRACE_HIER_DIR="$(TRACE_TEST_DIR)/filtered" \
+		TRACE_HIER_ARGS="--trace-match pipeline.stage.bus.payload.data --trace-match pipeline.stage.result__DOT__data --trace-match pipeline.stage.saved.data"
+	$(GRHSIM_BIN) --cc --top-module Trace --Mdir "$(TRACE_TEST_DIR)" --trace-all tests/trace/Trace.sv
+	$(MAKE) -C "$(TRACE_TEST_DIR)" CPPFLAGS="$$($(GRHSIM_BIN) --cflags)" GRHSIM_MODEL_PCH=$(TRACE_TEST_PCH)
+	test "$(TRACE_TEST_PCH)" != 1 || test -s "$(TRACE_TEST_DIR)/grhsim_Trace_debug.hpp.pch"
+	$(CXX) -std=c++20 -I"$(TRACE_TEST_DIR)" $$($(GRHSIM_BIN) --cflags) tests/trace/tb.cpp \
+		"$(TRACE_TEST_DIR)/libgrhsim_Trace.a" $$($(GRHSIM_BIN) --ldflags) -o "$(TRACE_TEST_DIR)/sim"
+	cd "$(TRACE_TEST_DIR)" && ./sim
+
+TRACE_HIER_DIR ?= $(TRACE_TEST_DIR)/hierarchy
+TRACE_HIER_ARGS ?= --trace-level default
+test-trace-hierarchy:
+	$(GRHSIM_BIN) --cc --top-module Hierarchy --Mdir "$(TRACE_HIER_DIR)" $(TRACE_HIER_ARGS) tests/trace/Hierarchy.fir
+	$(MAKE) -C "$(TRACE_HIER_DIR)" CPPFLAGS="$$($(GRHSIM_BIN) --cflags)"
+	$(CXX) -std=c++20 -I"$(TRACE_HIER_DIR)" $$($(GRHSIM_BIN) --cflags) $(if $(filter state-only,$(TRACE_HIER_ARGS)),-DSTATE_ONLY) \
+		tests/trace/hierarchy.cpp "$(TRACE_HIER_DIR)/libgrhsim_Hierarchy.a" $$($(GRHSIM_BIN) --ldflags) -o "$(TRACE_HIER_DIR)/sim"
+	cd "$(TRACE_HIER_DIR)" && ./sim
+
 TOP_TEST_DIR ?= build/top-module
 .PHONY: test-top-module
 test-top-module:

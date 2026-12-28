@@ -106,9 +106,9 @@ class Topology(unittest.TestCase):
                                      "GRHSIM_CACHE_GROUPS": "invalid"}):
             model = passes(generation={"waveform": "1", "snapshot": "1", "ingest-transaction-dir": "scratch"})
             self.assertEqual(session.read_sources.call_args.kwargs["generation_args"],
-                             ["-gen-ingest-transaction-dir=scratch"])
+                             ["-gen-ingest-transaction-dir=scratch", "-gen-waveform=1"])
             self.assertEqual({name: args for name, args in model.items() if args}, {
-                "hier-flatten": ["-gen-flatten-profile=0"],
+                "hier-flatten": ["-gen-flatten-profile=0", "-gen-waveform=1"],
                 "grhsim-partition-shape": ["-gen-waveform=1"],
                 "grhsim-partition-skeleton": ["-gen-snapshot=1"],
             })

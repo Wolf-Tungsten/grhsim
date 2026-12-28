@@ -322,9 +322,10 @@ def parse_args():
                for part in (opt[2:] if opt.startswith("-D") else opt[8:]).split("+")}
     model_options = dict(backdoor=args.backdoor, sim_threads=args.threads,
                          threads_dpi=args.threads_dpi, generation=generation)
+    lower_threads = min(16, os.cpu_count() or 1) if "nets" in generation else 4
     return args.top_module, args.output, model_options, dict(
         sources=sources, tops=[args.top_module], slang_args=flags,
-        firrtl_options={"resource_roots": includes, "lower_threads": 4, "invalid_policy": "firtool",
+        firrtl_options={"resource_roots": includes, "lower_threads": lower_threads, "invalid_policy": "firtool",
                         "enabled_layers": args.firrtl_layer,
                         "randomize_disabled_reads": "RANDOMIZE_GARBAGE_ASSIGN" in defines},
     )
@@ -397,7 +398,7 @@ def generate(session, top, request, output, reconstruct=None, *, backdoor=False,
         return [f"-gen-{key}={generation[key]}" for key in keys if key in generation]
 
     pass_args = {
-        "hier-flatten": ["-gen-flatten-profile=0", *arguments("nets")],
+        "hier-flatten": ["-gen-flatten-profile=0", *arguments("nets", "waveform")],
         "grhsim-simplify-state": arguments("bindings"),
         "grhsim-partition-shape": arguments("bindings", "waveform", "trace-limits"),
         "grhsim-partition-skeleton": arguments("snapshot"),
@@ -407,7 +408,7 @@ def generate(session, top, request, output, reconstruct=None, *, backdoor=False,
     design = "design.main"
     print(f"grhsim: reading {len(request['sources'])} source(s) for {top}", flush=True)
     session.read_sources(**request, out_design=design,
-                         generation_args=arguments("ingest-transaction-dir", "nets", "coverage", "coverage-modules"))
+                         generation_args=arguments("ingest-transaction-dir", "nets", "waveform", "coverage", "coverage-modules"))
     if not session.history()[-1]["success"]:
         raise RuntimeError("source ingestion failed")
 
@@ -525,8 +526,25 @@ def main():
             _, suffix = rest.split("\nOBJECTS :=", 1)
             rules = prefix + "SOURCES := " + " \\\n    ".join(model_sources) + "\nOBJECTS :=" + suffix
             if len(sources) > 1:
-                rules += (f"\n$(filter {debug}%.o,$(OBJECTS)): {debug}.hpp\n"
-                          f"$(filter {debug}%.o,$(OBJECTS)): private override CXXFLAGS += -O1 -g0\n")
+                rules += f"""
+DEBUG_OBJECTS := $(filter {debug}%.o,$(OBJECTS))
+$(DEBUG_OBJECTS): {debug}.hpp
+$(DEBUG_OBJECTS): private override CXXFLAGS += -O1 -g0
+ifeq ($(GRHSIM_MODEL_PCH),1)
+DEBUG_PCH := {debug}.hpp.pch
+$(DEBUG_PCH): private override CXXFLAGS += -O1 -g0
+$(DEBUG_PCH): {debug}.hpp $(HEADERS) Makefile
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -x c++-header $< -o $@.tmp
+	mv $@.tmp $@
+
+$(DEBUG_OBJECTS): %.o: %.cpp $(DEBUG_PCH)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -include-pch $(DEBUG_PCH) -c $< -o $@
+endif
+.PHONY: clean-debug-pch
+clean: clean-debug-pch
+clean-debug-pch:
+	rm -f {debug}.hpp.pch {debug}.hpp.pch.tmp
+"""
             makefile.write_text(rules)
             units = [model / name for name in manifest["sources"]]
             units.extend(model.glob("*.hpp"))

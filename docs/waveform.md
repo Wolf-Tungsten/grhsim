@@ -48,6 +48,11 @@ For build systems that need individual paths, `grhsim --fst-include`
 prints the header directory and `grhsim --fst-library` prints the libfst
 archive path. Run each query separately.
 
+For large models, pass `GRHSIM_MODEL_PCH=1` to the generated Makefile
+when using Clang. Split debug sources share a separate precompiled header
+with their own compiler flags. Run `make -C obj clean` before changing
+compiler versions or flags.
+
 ### From a source checkout
 
 ```sh
@@ -73,6 +78,20 @@ total with the combinational sum after each rising edge.
 
 The sum reaches 9, but the run ends before the next rising edge can
 store it. This explains the [missing state in the coverage report](coverage.md#try-the-accumulator).
+
+### Read the instance tree
+
+The top scope holds the public ports. Both `state` (retained storage)
+and `nets` (reconstructed signals) preserve the instance tree, including
+module types and generate scopes. For example, `Top.state.pipeline.stage.saved`
+is the register `saved` in the instance `stage` inside `pipeline`.
+Only branches containing selected signals appear. Use `--trace-level all`
+to include private and oversized nets; this cannot restore optimized-away storage.
+
+FST records port directions. Bundle fields are dotted **signal names**,
+not additional modules. For example, `Top.nets.pipeline.stage.bus.payload.data`
+has one input named `bus.payload.data` in the `stage` scope. The generated
+C++ port names still use `__DOT__`; the text state dump is unchanged.
 
 ## Select signals at generation time
 
@@ -108,7 +127,8 @@ grhsim --top-module Accumulator --Mdir build/wave \
 
 - Start each path below the top. Omit the FST-only `nets` scope. Quote
   globs so the shell passes them unchanged. A wildcard can span dots.
-  Flattened FIRRTL bundle fields can appear with `__DOT__` separators.
+  Use dots for bundle fields too, as in `pipeline.stage.bus.payload.data`.
+  The older `pipeline.stage.bus__DOT__payload__DOT__data` spelling also works.
 - Repeat `--trace-match` to include more paths. Filters narrow the
   reconstructed signals only. Top ports and persistent state remain.
 - Use `--trace-level all --trace-match 'adder.*'` to keep private names
