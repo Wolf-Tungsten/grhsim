@@ -3,13 +3,16 @@
 GRHSIM uses [Wolvrix](https://github.com/Wolf-Tungsten/wolvrix) to turn
 mixed FIRRTL, SystemVerilog and Verilog designs into two-state C++20 models.
 
-**v0.5.0 highlights:** [FST tracing](docs/waveform.md) now reuses unchanged
-values and shares handles across aliases. The default scope skips large
-declarations; use `--trace-level all` to include them. Trace levels control
-what the observer tries to reconstruct, not simulation optimizations. Generated models
-also support [LightSSS replay on Linux](docs/xiangshan.md#lightsss-replay)
-with a compatible DiffTest adapter. Rebuild with `EMU_TRACE=fst` before
-using `--enable-fork`.
+**v0.6.0 highlights:** On Linux, `--threads 16` now uses the available
+physical cores and shared L3 caches to partition the model at generation
+time. No profiling run is required. For a specific layout, use
+`--threads 2x8` instead of `GRHSIM_CACHE_GROUPS`. Generated models use
+per-instance [runtime options](docs/model.md#simulation-threads) rather
+than environment variables. Regenerate and rebuild with Clang.
+
+The source build reached [36.731 kHz at 16 threads](#4-performance) on
+XiangShan Kunminghu V3. We also verified [FST tracing](docs/waveform.md)
+and [LightSSS replay](docs/xiangshan.md#lightsss-replay) at 1T, 8T and 16T.
 
 [1. Install](#1-install) · [2. Quick start](#2-quick-start) · [3. User Guide](#3-user-guide) · [4. Performance](#4-performance)
 
@@ -28,10 +31,10 @@ Choose one installation method.
 Download a wheel from [GitHub Releases](https://github.com/Wolf-Tungsten/grhsim/releases/latest).
 The wheel targets CPython 3.10 on x86-64 Linux with glibc 2.35 or newer.
 We test on Ubuntu 22.04 with Clang 22.1.8, GNU Make and `zlib1g-dev`.
-To install v0.5.0 directly, run:
+To install v0.6.0 directly, run:
 
 ```sh
-python3 -m pip install https://github.com/Wolf-Tungsten/grhsim/releases/download/v0.5.0/grhsim-0.5.0-cp310-cp310-manylinux_2_35_x86_64.whl
+python3 -m pip install https://github.com/Wolf-Tungsten/grhsim/releases/download/v0.6.0/grhsim-0.6.0-cp310-cp310-manylinux_2_35_x86_64.whl
 grhsim --version
 grhsim-coverage --help
 ```

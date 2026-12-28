@@ -8,7 +8,7 @@ different workload revision and timing method.
 ## December 28: source comparison
 
 On December 28, 2026, we reran the v0.5.0 binaries (GRHSIM
-`add3dc635a43`, Wolvrix `4aa64f46ff89`) against the development build
+`add3dc635a43`, Wolvrix `4aa64f46ff89`) against the v0.6.0 source build
 (Wolvrix `58d1281a046a`). Both used XiangShan `869d375d11` and DiffTest
 `0a1c86716` (the same source tree as upstream `d68101d8e`).
 The workload was one simulated core running `coremark-2-iteration.bin`
@@ -19,20 +19,20 @@ We used a Ryzen 9 7950X3D and Clang 22.1.8 with `-O3 -march=native`,
 no PGO or BOLT, and no waveform, snapshot or coverage instrumentation.
 Each simulation ran alone on physical cores 0, 0–7 or 0–15, respectively.
 We verified 2 MiB executable page mappings in both builds. Only the
-development build also requests huge pages for model data. The comparison
+v0.6.0 build also requests huge pages for model data. The comparison
 measures the whole build, not the effect of partitioning alone.
 
-After one warm-up per binary, we timed v0.5.0, development, development,
+After one warm-up per binary, we timed v0.5.0, v0.6.0, v0.6.0,
 v0.5.0 in that order for each thread count. Rates are 297,307 guest cycles
 divided by the mean end-to-end wall time, including startup and shutdown.
 
-| Host threads | v0.5.0 runs (s) | Development runs (s) | v0.5.0 (kHz) | Development (kHz) |
+| Host threads | v0.5.0 runs (s) | v0.6.0 runs (s) | v0.5.0 (kHz) | v0.6.0 (kHz) |
 | --- | --- | --- | ---: | ---: |
 | 1T | 55.63713, 55.44065 | 52.07984, 51.93517 | 5.353 | 5.717 |
 | 8T | 11.46486, 11.45016 | 10.22078, 10.26845 | 25.949 | 29.021 |
 | 16T | 11.21335, 11.28302 | 8.11234, 8.07583 | 26.432 | 36.731 |
 
-The following 16T development builds started with prepared FIRRTL and
+The following 16T v0.6.0 builds started with prepared FIRRTL and
 DiffTest interfaces. We timed generation and used build timestamps for
 compilation and linking (`make -j18`). Other thread configurations built
 concurrently. The totals exclude Chisel elaboration and GRHSIM installation.
