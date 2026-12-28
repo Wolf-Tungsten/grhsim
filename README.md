@@ -265,60 +265,30 @@ grhsim-coverage --help
 
 ## 4. Performance
 
-### Current source vs. v0.5.0
+### Simulation speed
 
-On December 28, 2026, the development build reached **36.731 kHz at 16T**
-on XiangShan Kunminghu V3 (`869d375d11`), **38.97% faster** than the
-v0.5.0 source build on the same workload. These are not wheel results.
+GRHSIM reached **36.731 kHz at 16T** on XiangShan Kunminghu V3,
+**6.41×** the previously measured Verilator rate. Each run simulated
+one core executing two CoreMark iterations on a Ryzen 9 7950X3D with
+Clang 22.1.8 and large pages, without PGO, BOLT or tracing.
 
-| Host threads | v0.5.0 (kHz) | Current source (kHz) | Throughput gain |
-| --- | ---: | ---: | ---: |
-| 1T | 5.353 | 5.717 | +6.79% |
-| 8T | 25.949 | 29.021 | +11.84% |
-| 16T | 26.432 | **36.731** | **+38.97%** |
-
-Each run simulated one core executing two CoreMark iterations with NEMU
-DiffTest and DRAMsim3. We used a Ryzen 9 7950X3D, Clang 22.1.8 and
-2 MiB code pages, without PGO, BOLT or tracing. The current build also
-requests large pages for model data by default. Moving from one CCD
-(8T) to two (16T) increased throughput by **26.57%**, versus **1.86%**
-for v0.5.0.
-
-Starting from prepared FIRRTL, the 16T build took **9 min 12 s** without
-tracing and **23 min 1 s** with FST support. Other builds ran concurrently;
-these are observed times, not isolated build benchmarks.
-See [timings, configuration and replay checks](docs/benchmarks.md#december-28-source-comparison).
-
-### Historical comparison with Verilator and GSIM
-
-The following results use an earlier XiangShan revision and should not
-be used to calculate speedups for the current build.
-
-The [v0.4.0 source build](docs/benchmarks.md#december-25-single-process-comparison)
-reached **29.112 kHz** at 16 threads on XiangShan **Kunminghu V3**
-(`002fcf7cce`), **5.08×** Verilator's rate.
-We ran two iterations of CoreMark on one simulated core, using an AMD
-Ryzen 9 7950X3D, Clang 22.1.8 and large pages, without PGO or BOLT.
-
-#### Simulation speed
-
-Each row compares one process at a time on the same physical cores.
-Rates use the mean wall time of two runs, including startup, NEMU
-DiffTest, DRAMsim3 and shutdown. We timed GRHSIM separately against
-each 1T baseline. GSIM simulates with one thread.
-
-| Threads | Baseline | GRHSIM (kHz) | Baseline (kHz) | GRHSIM speedup |
+| Host threads | Baseline | GRHSIM (kHz) | Baseline (kHz) | GRHSIM / baseline |
 | --- | --- | ---: | ---: | ---: |
-| 1T | GSIM `4ffac76` | **5.387** | 2.030 | **2.65×** |
-| 1T | Verilator 5.054 | **5.388** | 0.693 | **7.77×** |
-| 8T | Verilator 5.054 | **25.798** | 3.908 | **6.60×** |
-| 16T | Verilator 5.054 | **29.112** | 5.726 | **5.08×** |
+| 1T | GSIM `4ffac76` | **5.717** | 2.030 | **2.82×** |
+| 1T | Verilator 5.054 | **5.717** | 0.693 | **8.25×** |
+| 8T | Verilator 5.054 | **29.021** | 3.908 | **7.43×** |
+| 16T | Verilator 5.054 | **36.731** | 5.726 | **6.41×** |
 
-All seven binaries passed NEMU DiffTest and matched all 445,633 commit
-records. GRHSIM and Verilator also matched all RTL counters. GSIM
-reported one fewer guest cycle and 18 different link-credit values.
+The [December 28 GRHSIM source build](docs/benchmarks.md#december-28-source-comparison)
+used XiangShan `869d375d11`. The [December 25 GSIM and Verilator measurements](docs/benchmarks.md#december-25-single-process-comparison)
+used `002fcf7cce`. The ratios are for reference, not same-revision speedups.
+Rates use the mean wall time of two runs, including startup, NEMU
+DiffTest, DRAMsim3 and shutdown.
 
-#### Build time from Chisel to `emu`
+### Build time from Chisel to `emu`
+
+These [December 25 build measurements](docs/benchmarks.md#december-25-single-process-comparison)
+use GRHSIM v0.4.0 and XiangShan `002fcf7cce`.
 
 GRHSIM reads FIRRTL directly. Generating FIRRTL took **85.15 s** on
 average, a **4.24×** speedup over generating split SystemVerilog for
@@ -340,5 +310,5 @@ the 1T emulator in 354.32 s versus 996.97 s for GSIM `4ffac76`, a
 a separate elaboration for its DiffTest interface.
 
 [Method, build breakdown and correctness](docs/benchmarks.md) ·
-[Simulation and RTL-to-`emu` measurements](benchmarks/coremark-r22.csv) ·
+[December 25 measurements](benchmarks/coremark-r22.csv) ·
 [Earlier eight-process and PGO results](docs/benchmarks.md#december-23-eight-process-comparison)
