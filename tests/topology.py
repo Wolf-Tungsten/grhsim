@@ -1,16 +1,18 @@
 """CLI and partition argument consistency for explicit and inferred layouts."""
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
+import io
 import os
 from pathlib import Path
 import runpy
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 cli = runpy.run_path(str(Path(__file__).resolve().parents[1] / "bin/grhsim"))
 
 
 class Topology(unittest.TestCase):
     def test_explicit(self):
-        for g, c in [(1, 1), (1, 8), (2, 8), (2, 2), (4, 8), (16, 16)]:
+        for g, c in [(1, 1), (1, 8), (2, 8), (2, 2), (4, 8), (16, 16), (64, 4)]:
             spec = f"{g}x{c}"
             args = cli["argument_parser"]().parse_args([f"--threads={spec}", "--top-module", "dut"])
             self.assertEqual(cli["topology"](args.threads), (g, c))
@@ -24,27 +26,112 @@ class Topology(unittest.TestCase):
                     self.assertIn(f"-sim-threads={g*c}", options)
 
     def test_invalid(self):
-        for value in ("-1", "0", "1x0", "0x1", "2x", "2x129", "257", "1x1x1"):
+        for value in ("-1", "0", "1x0", "0x1", "2x", "2x129", "257", "1x1x1", "65x1", "128x2"):
             with self.assertRaises(ValueError):
                 cli["topology"](value)
 
-    def test_flat(self):
-        with patch.dict(os.environ, {"GRHSIM_CACHE_GROUPS": "2"}):
+    def test_ignores_legacy_override(self):
+        with self.machine(range(16)), patch.dict(os.environ, {"GRHSIM_CACHE_GROUPS": "invalid"}):
             self.assertEqual(cli["topology"](16), (2, 8))
             self.assertEqual(cli["topology"]("1x8"), (1, 8))
-            with self.assertRaises(ValueError):
-                cli["topology"](3)
 
-    @unittest.skipUnless(hasattr(os, "sched_getaffinity"), "Linux affinity")
-    def test_physical_cores(self):
+    @contextmanager
+    def machine(self, allowed, overrides=None):
+        def entries(path, pattern):
+            self.assertEqual(pattern, "index[0-9]*")
+            return [path / name for name in ("index3", "index6", "index7")]
+
         def read(path):
-            cpu = int(path.parts[5][3:]) % 16
-            return str(cpu // 8 if path.name == "shared_cpu_list" else cpu)
-        with patch.dict(os.environ, {}, clear=True), patch.object(os, "sched_getaffinity", return_value=range(32)), \
-                patch.object(Path, "read_text", read):
-            self.assertEqual(cli["topology"](16), (2, 8))
+            cpu = int(path.parts[5][3:])
+            base = cpu % 64
+            first = base // 8 * 8
+            values = {
+                "index3/level": "2",
+                "index6/level": "3",
+                "index6/type": "Instruction",
+                "index7/level": "3",
+                "index7/type": "Unified",
+                "index7/shared_cpu_list": f"{first}-{first+7},{first+64}-{first+71}",
+                "topology/thread_siblings_list": f"{base},{base+64}",
+            }
+            key = "/".join(path.parts[-2:])
+            value = (overrides or {}).get((cpu, key), values[key])
+            if value is None:
+                raise FileNotFoundError(str(path))
+            return value
+
+        with patch.dict(os.environ, {}, clear=True), patch.object(
+                os, "sched_getaffinity", return_value=set(allowed), create=True) as affinity, \
+                patch.object(Path, "glob", entries), patch.object(Path, "read_text", read):
+            yield affinity
+
+    def test_physical_cores(self):
+        with self.machine(range(128)):
+            for total, expected in [(1, (1, 1)), (8, (1, 8)), (12, (2, 6)), (16, (2, 8)),
+                                    (32, (4, 8)), (64, (8, 8)), (128, (1, 128))]:
+                self.assertEqual(cli["topology"](total), expected)
+
+    def test_affinity_and_smt(self):
+        with self.machine([*range(8), *range(64, 72), *range(72, 76)]):
+            self.assertEqual(cli["l3_capacities"](), [8, 4])
             self.assertEqual(cli["topology"](8), (1, 8))
-            self.assertEqual(cli["topology"](1), (1, 1))
+            stderr = io.StringIO()
+            with redirect_stderr(stderr):
+                self.assertEqual(cli["topology"](12, report=True), (1, 12))
+            self.assertIn("flat fallback", stderr.getvalue())
+        with self.machine([0, 1, *range(8, 24)]):
+            self.assertEqual(cli["topology"](16), (2, 8))
+
+    def test_invalid_metadata(self):
+        for key, value in [("index7/level", "2"), ("index7/type", "Data"),
+                           ("index7/shared_cpu_list", "0-8"), ("index7/shared_cpu_list", "7-1"),
+                           ("topology/thread_siblings_list", None), ("topology/thread_siblings_list", ""),
+                           ("topology/thread_siblings_list", "1"), ("topology/thread_siblings_list", "0,8"),
+                           ("topology/thread_siblings_list", "0,1")]:
+            with self.subTest(key=key, value=value), self.machine(range(16), {(0, key): value}):
+                self.assertEqual(cli["topology"](16), (1, 16))
+
+    def test_generation_arguments_are_scoped(self):
+        session = Mock()
+        session.history.return_value = [{"success": True, "changed": False}]
+
+        def passes(**options):
+            session.reset_mock()
+            with redirect_stdout(io.StringIO()):
+                cli["generate"](session, "dut", {"sources": []}, "out", **options)
+            return {call.args[0]: [arg for arg in call.kwargs["args"] if arg.startswith("-gen-")]
+                    for call in session.run_pass.call_args_list}
+
+        with patch.dict(os.environ, {"WOLVRIX_GRHSIM_WAVEFORM": "1", "WOLVRIX_GRHSIM_SNAPSHOT": "1",
+                                     "GRHSIM_CACHE_GROUPS": "invalid"}):
+            model = passes(generation={"waveform": "1", "snapshot": "1", "ingest-transaction-dir": "scratch"})
+            self.assertEqual(session.read_sources.call_args.kwargs["generation_args"],
+                             ["-gen-ingest-transaction-dir=scratch"])
+            self.assertEqual({name: args for name, args in model.items() if args}, {
+                "hier-flatten": ["-gen-flatten-profile=0"],
+                "grhsim-partition-shape": ["-gen-waveform=1"],
+                "grhsim-partition-skeleton": ["-gen-snapshot=1"],
+            })
+            observer = passes(reconstruct="bindings", generation={"nets": "dut.*", "history": "1"})
+            self.assertEqual(session.read_sources.call_args.kwargs["generation_args"], ["-gen-nets=dut.*"])
+            self.assertEqual(observer["hier-flatten"], ["-gen-flatten-profile=0", "-gen-nets=dut.*"])
+            self.assertEqual(observer["grhsim-emit"], ["-gen-nets=dut.*", "-gen-history=1"])
+            self.assertEqual([args for args in passes().values() if args], [["-gen-flatten-profile=0"]])
+            self.assertEqual(session.read_sources.call_args.kwargs["generation_args"], [])
+
+    def test_generation_source(self):
+        with self.machine(range(16)) as affinity:
+            self.assertEqual(cli["topology"]("1x16"), (1, 16))
+            affinity.assert_not_called()
+            session = Mock()
+            session.history.return_value = [{"success": True, "changed": False}]
+            with redirect_stdout(io.StringIO()):
+                cli["generate"](session, "dut", {"sources": []}, "out", sim_threads=16)
+            affinity.assert_called_once_with(0)
+            calls = {call.args[0]: call.kwargs["args"] for call in session.run_pass.call_args_list}
+            for step in ("grhsim-partition-cones", "grhsim-partition-merge", "grhsim-emit"):
+                self.assertIn("-cache-groups=2", calls[step])
+                self.assertIn("-group-cores=8", calls[step])
 
 
 if __name__ == "__main__":

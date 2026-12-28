@@ -15,6 +15,12 @@ GRHSIM emits C++ by default, so `--cc` is optional. Use a dedicated
 The generator writes the public header, C++ sources, `manifest.json`
 and a Makefile. Running Make builds the static library.
 
+Use Clang with C++20 and `_BitInt` support. The generated Makefile defaults
+to `clang++`; override `CXX` only to select another Clang installation.
+ProgSynth uses AVX-512 kernels only when the runtime compilation target
+enables F, BW, VL, DQ and VBMI. Otherwise it uses fallback code. When
+building for another host, target that host rather than using `-march=native`.
+
 | For a top named `Accumulator` | Use in your testbench |
 | --- | --- |
 | `grhsim_Accumulator.hpp` | Include this header and add the model directory to the include path. |
@@ -98,16 +104,41 @@ build jobs, not simulation threads.
 | `--threads 1x8` | Use eight threads in one shared-cache group. |
 | `--threads 2x8` | Use 16 threads in two groups of eight physical cores each. |
 
-For `--threads N` on Linux, GRHSIM looks for the fewest L3 cache groups
-that can each supply an equal share of the requested physical cores.
-It falls back to one group if it cannot find a layout. To override
-detection for `N > 1`, set `GRHSIM_CACHE_GROUPS` to a positive divisor
-of `N`. If you generate and run on different machines, use `--threads GxC`
-to specify the target's group count and cores per group explicitly.
+For `--threads N` on Linux, GRHSIM uses the generator's CPU affinity,
+enumerates unified L3 caches and counts each physical core once, even with
+SMT. It chooses the fewest groups (up to 64) that can each supply an equal
+share of the requested cores. Incomplete or inconsistent metadata, or no
+equal fit, yields a flat `1xN` plan with a diagnostic. This preserves the
+thread count. Use an explicit `--threads GxC` to bypass detection when
+generating for another machine. Explicit layouts support at most 64 groups
+and 256 threads in total. An explicit `1x16` stays flat. The generator
+ignores `GRHSIM_CACHE_GROUPS`; use `--threads 2x8` instead of setting it to
+`2` alongside `--threads 16`.
 
-At runtime on Linux, GRHSIM tries to pin simulation threads within the
-process's allowed CPU set, preferring separate physical cores. Set
-`GRHSIM_NO_PIN=1` when launching the simulator to disable pinning.
+The model stores the layout, not CPU IDs. At startup on Linux the pool
+takes CPUs from its current affinity mask, preferring complete L3 groups
+in ascending order of their first allowed CPU, then remaining physical
+cores, then SMT siblings. It pins the caller and each worker to one CPU.
+It does **not** check CPU load. Use different `taskset -c` masks to isolate
+concurrent runs. With too few allowed CPUs, it skips pinning. If the layout
+or binding cannot be verified, physical locality optimizations are disabled
+without repartitioning.
+
+The generated model reads no environment variables. The default constructor
+uses the generated plan. To override runtime policy for a single instance,
+pass options at construction, before memory allocation and worker startup:
+
+```cpp
+GrhSIM_top::RuntimeOptions options;
+options.schedule.pin = false;
+options.schedule.topologyDebug = true;
+GrhSIM_top model(options);
+model.init();
+```
+
+The topology report goes to stderr (`-1` means a failed binding). Options
+are copied, not shared between models. They do not change the generated
+thread count, cache groups, or compiled instrumentation.
 
 The default `--threads-dpi none` keeps stateful DPI calls serialized. Use
 `--threads-dpi all` only when those calls can safely run concurrently.

@@ -54,6 +54,10 @@ example-debug:
 		--expect-arc value=6,9 --json "$(DEBUG_DIR)/coverage.json" --lcov "$(DEBUG_DIR)/coverage.info" \
 		--annotate "$(DEBUG_DIR)/annotated" --annotate-all --html "$(DEBUG_DIR)/html" "$(DEBUG_DIR)/coverage.dat"
 
+.PHONY: test-topology
+test-topology:
+	"$(PYTHON)" tests/topology.py
+
 TOP_TEST_DIR ?= build/top-module
 .PHONY: test-top-module
 test-top-module:
