@@ -93,7 +93,7 @@ def hdl_adapter(top, dut, model, probes):
     return """
 #include <string_view>
 extern "C" unsigned svvm_model_hdl_v1(void* instance, const char* path, std::uint64_t* data, bool write) {
-    auto& dut = *static_cast<Dut*>(instance);
+    auto& dut = *static_cast<Instance*>(instance);
     auto access = [&](unsigned index, unsigned width) {
         if (!data) return width;
         std::span<std::uint64_t> words(data, 1);
@@ -104,7 +104,54 @@ extern "C" unsigned svvm_model_hdl_v1(void* instance, const char* path, std::uin
 """ + "\n".join(lines) + "\n    return 0;\n}\n"
 
 
-def adapter(top, dut):
+def debug_adapter(dut, generation):
+    trace = "waveform" in generation
+    coverage = "coverage" in generation
+    if not trace and not coverage:
+        return ""
+    code = ""
+    if trace:
+        aliases = ",\n".join(f'        {{{json.dumps(port["field"])}, {json.dumps(port["name"])}}}'
+                             for port in dut["ports"])
+        target = "debug->" if "nets" in generation else ""
+        code += f"""
+#include <unordered_map>
+#include <string_view>
+namespace {{
+const char* portName(const char* field) {{
+    static const std::unordered_map<std::string_view, const char*> names{{
+{aliases}
+    }};
+    auto entry = names.find(field);
+    return entry == names.end() ? field : entry->second;
+}}
+void openTrace(void* instance, const char* path, int timescale) {{
+    static_cast<Instance*>(instance)->{target}configure_waveform(true, path, {{timescale, model.module, portName}});
+}}
+void dumpTrace(void* instance, std::uint64_t time) {{
+    static_cast<Instance*>(instance)->{target}dump_waveform(time);
+}}
+}}
+"""
+    if coverage:
+        code += """
+static void writeCoverage(void* instance, const char* path) {
+    static_cast<Instance*>(instance)->debug->write_coverage(path);
+}
+"""
+    return code + f"""
+extern "C" const wolvrix::svvm::ModelDebug* svvm_model_debug_v1() {{
+    static constexpr wolvrix::svvm::ModelDebug hooks{{
+        {"openTrace, dumpTrace" if trace else "nullptr, nullptr"},
+        {"writeCoverage" if coverage else "nullptr"}
+    }};
+    return &hooks;
+}}
+"""
+
+
+def adapter(top, dut, generation):
+    observe = "nets" in generation or "coverage" in generation
     ports, drive, read = [], [], []
     offset = 0
     for port in dut["ports"]:
@@ -131,29 +178,35 @@ def adapter(top, dut):
 #include <bit>
 #include <cstring>
 #include <memory>
+#include <optional>
 
 namespace {{
 using namespace wolvrix::svvm;
 using Dut = GrhSIM_{top};
+struct Instance : Dut {{
+    using Dut::Dut;
+    {"std::optional<Dut::Debug> debug;" if observe else ""}
+}};
 constexpr ModelPort ports[] = {{
 {os.linesep.join(ports)}
 }};
 
 void* create() {{
-    auto instance = std::make_unique<Dut>(Dut::RuntimeOptions{{.instancePath = {json.dumps(dut["path"])}}});
+    auto instance = std::make_unique<Instance>(Dut::RuntimeOptions{{.instancePath = {json.dumps(dut["path"])}}});
     instance->init();
+    {"instance->debug.emplace(*instance);" if observe else ""}
     return instance.release();
 }}
 
 void evaluate(void* instance, std::uint64_t* values) {{
-    auto& dut = *static_cast<Dut*>(instance);
+    auto& dut = *static_cast<Instance*>(instance);
 {os.linesep.join(drive)}
-    dut.eval();
+    dut.{"debug->" if observe else ""}eval();
 {os.linesep.join(read)}
 }}
 
 constexpr Model model{{{json.dumps(dut['path'])}, ports, std::size(ports), create,
-                      [](void* p) {{ delete static_cast<Dut*>(p); }}, evaluate}};
+                      [](void* p) {{ delete static_cast<Instance*>(p); }}, evaluate}};
 }}
 
 extern "C" const wolvrix::svvm::Model* svvm_model_v1() {{
@@ -168,7 +221,7 @@ def invoke(command):
         raise RuntimeError(f"{command[0]} exited with status {result.returncode}")
 
 
-def build(argv, read_inputs, emit_model):
+def build(argv, read_inputs, emit_model, debug_arguments, debug_generation, query_installation):
     parser = argparse.ArgumentParser(prog="grhsim --uvm", allow_abbrev=False,
         description="Build simv from one SV file list. Select each RTL subtree by elaborated path.",
         epilog="Inputs: FILE, -f LIST, -F LIST, -I DIR, -D NAME[=VALUE], -y DIR, -v FILE. "
@@ -187,10 +240,12 @@ def build(argv, read_inputs, emit_model):
     parser.add_argument("--x-input-zero", action="store_true",
                         help="map unknown DUT input bits to zero, with a warning per port")
     parser.add_argument("--seed", type=int, default=1)
+    debug_arguments(parser)
     parser.add_argument("-G", action="append", default=[], metavar="NAME=VALUE")
     parser.add_argument("--run", action="store_true", help="run the generated simv after building")
     split = argv.index("--") if "--" in argv else len(argv)
     args, inputs = parser.parse_known_args(argv[:split])
+    generation = debug_generation(parser, args)
     plusargs = argv[split + 1:]
     if not 0 <= args.seed < 2**32:
         parser.error("--seed must fit in an unsigned 32-bit integer")
@@ -242,6 +297,10 @@ def build(argv, read_inputs, emit_model):
     cmd.extend(s["path"] for s in sources)
     invoke([*cmd, "--partition", str(plan)])
     make = ["make", "--no-print-directory", "-C", str(ROOT)]
+    model_flags = []
+    if "waveform" in generation:
+        model_flags = [f"MODEL_FST_INCLUDE={query_installation('--fst-include')}",
+                       f"MODEL_FST_LIBRARY={query_installation('--fst-library')}"]
     for path in args.backdoor_path:
         prefix = next((d + "." for d in args.dut if path.startswith(d + ".")), None)
         if not prefix:
@@ -261,10 +320,10 @@ def build(argv, read_inputs, emit_model):
         print(f"grhsim: {dut['path']} ({dut['module']}) -> {top}", flush=True)
         request = dict(sources=[*sources, dict(language="sv", path=str(rtl))],
                        tops=[top], slang_args=flags)
-        emit_model(top, model, {"generation": {}, "backdoor": bool(probes)}, request)
+        emit_model(top, model, {"generation": generation.copy(), "backdoor": bool(probes)}, request)
         hook = hdl_adapter(top, dut, model, probes) if probes else ""
-        (model / "adapter.cpp").write_text(adapter(top, dut) + hook)
-        invoke([*make, "svvm-partition-model", f"MODEL_DIR={model}", f"MODEL_TOP={top}"])
+        (model / "adapter.cpp").write_text(adapter(top, dut, generation) + debug_adapter(dut, generation) + hook)
+        invoke([*make, "svvm-partition-model", f"MODEL_DIR={model}", f"MODEL_TOP={top}", *model_flags])
         cmd.extend(["--sv-lib", str(model / "model.so")])
     if not defines.intersection({"UVM_NO_DPI", "UVM_REGEX_NO_DPI"}):
         invoke([*make, "svvm-partition-dpi", f"UVM_CORE={core}", f"MODEL_DIR={work}"])
@@ -274,18 +333,24 @@ def build(argv, read_inputs, emit_model):
     if args.x_input_zero:
         cmd.append("--x-input-zero")
     launcher = work / "simv"
-    launcher.write_text(marker + f"""cd {shlex.quote(str(Path.cwd()))} || exit 1
-seed={args.seed}
+    launcher.write_text(marker + f"""seed={args.seed}
+debug_dir={shlex.quote(str(output))}
 replay=
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --seed) seed=${{2:?missing seed}}; shift 2 ;;
+        --debug-dir) debug_dir=${{2:?missing directory}}; shift 2 ;;
         --random-replay) replay=${{2:?missing file}}; shift 2 ;;
         --) shift; break ;;
         *) break ;;
     esac
 done
-exec {shlex.join(cmd)} --seed "$seed" ${{replay:+--random-replay "$replay"}} -- "$@"
+case "$debug_dir" in
+    /*) ;;
+    *) debug_dir="$PWD/$debug_dir" ;;
+esac
+cd {shlex.quote(str(Path.cwd()))} || exit 1
+exec {shlex.join(cmd)} --seed "$seed" --debug-dir "$debug_dir" ${{replay:+--random-replay "$replay"}} -- "$@"
 """)
     launcher.chmod(0o755)
     launcher.replace(simv)

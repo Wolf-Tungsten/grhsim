@@ -65,6 +65,45 @@ use `-DUVM_NO_DPI` to disable it. The RTL boundary is two-state; unknown
 inputs are rejected unless you explicitly select `--x-input-zero`.
 See [partition limits](../wolvrix/docs/svvm-partition.md#current-limits).
 
+## Waveforms and coverage
+
+Enable either option independently or combine them. No C++ testbench is needed:
+
+```sh
+grhsim --uvm --top tb_top --dut tb_top.dut -F inputs.f --Mdir build/my_test \
+  --trace-fst --coverage
+build/my_test/simv +UVM_TESTNAME=my_test
+grhsim-coverage --json build/my_test/coverage.json build/my_test/coverage.dat
+```
+
+The default output directory is `--Mdir`. To keep runs separate, use
+`build/my_test/simv --debug-dir results/seed17 --seed 17 +UVM_TESTNAME=my_test`.
+Relative debug directories resolve from the directory where you invoke `simv`.
+Running again in the same directory replaces the files.
+
+- `--trace-fst` writes `wave.fst` with DUT ports and retained state. Use
+  `--trace-all` for named internal nets as well. The scheduler records settled
+  values at simulation timestamps, not individual model evaluations.
+- `--coverage` writes RTL line, branch and FSM counts to `coverage.dat`.
+  Use `--coverage-line`, `--coverage-branch` or `--coverage-fsm` for a subset.
+  With multiple DUTs, each FST and RTL coverage filename starts with the
+  instance path, e.g. `tb_top.dut.wave.fst` and `tb_top.dut.coverage.dat`.
+  For an explicit FSM in an ordinary module wrapper, use the model-local
+  path, e.g. `--fsm dut.phase=0,1,2` for the register `tb_top.dut.phase`.
+- Coverage also writes one `functional-coverage.json` per run. Each entry
+  identifies a covergroup, its instance number, a coverpoint or cross, the
+  sample count and the ordered bin hit counts. Explicit scalar bins also
+  include `bin_names`. Without coverage options, the usual functional
+  coverage summary still appears in the log.
+
+For benches using `$dumpfile("wave.vcd"); $dumpvars(0, dut);`, SVVM writes
+a separate text VCD of selected DUT **ports** even without `--trace-fst`.
+Relative `$dumpfile` paths use the original build working directory, not
+`--Mdir` or `--debug-dir`. Keep the VCD and FST paths distinct.
+Use a DUT or parent module scope, or omit the
+arguments to select all DUTs. Individual variables and UVM class objects
+are not supported. Use FST for internal RTL signals.
+
 ## Build a DPI library
 
 For a C or C++ DPI library, include `<svdpi.h>` and compile with the flags from

@@ -29,6 +29,8 @@ cp -R "$(dirname "$skill")/../../example" .
 - For a [UVM testbench](../../docs/uvm.md), check `UVM_CORE/src/uvm_pkg.sv`
   and use `grhsim --uvm --top tb --dut tb.dut -F inputs.f --run`. Replace
   the example names with the testbench top and elaborated DUT instance path.
+  Add `--trace-fst --coverage` for DUT waveforms, RTL coverage and testbench
+  bin counts in `--Mdir`. Use `simv --debug-dir DIR` to separate reruns.
   The DUT boundary is two-state. Check UVM errors and fatals.
 - For [four-state RTL](../../docs/four-state.md), pass `--logic-domain 4state`
   and drive both value and `__bval` fields. Otherwise use the default two-state model.

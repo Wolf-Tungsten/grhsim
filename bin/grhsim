@@ -79,6 +79,72 @@ def read_inputs(arguments, base, sources, flags, includes, stack=()):
             sources.append({"language": language, "path": str(path)})
 
 
+def debug_arguments(parser):
+    parser.add_argument("--trace-fst", action="store_true", help="emit on-demand FST waveform support")
+    parser.add_argument("--trace-level", choices=("state-only", "default", "all"),
+                        help="FST selection (default skips private nets, large memories and very wide signals)")
+    parser.add_argument("--trace-all", action="store_true", help="include named internal nets in FST")
+    parser.add_argument("--trace-match", action="append", default=[], metavar="GLOB",
+                        help="trace matching internal net paths in addition to ports and state (repeatable)")
+    parser.add_argument("--debug-history", action="store_true",
+                        help="reconstruct discarded deterministic registers by stepping Debug from reset")
+    parser.add_argument("--coverage", action="store_true", help="reconstruct line, branch and FSM coverage")
+    for kind in ("line", "branch", "fsm"):
+        parser.add_argument("--coverage-" + kind, action="store_true", help=f"reconstruct {kind} coverage")
+    parser.add_argument("--coverage-module", action="append", default=[], metavar="GLOB",
+                        help="limit automatic discovery to matching module names (repeatable)")
+    parser.add_argument("--fsm", action="append", default=[], metavar="PATH=STATES",
+                        help="track a register and its expected integer states, e.g. --fsm phase=0,1,2")
+
+
+def debug_generation(parser, args):
+    kinds = [kind for kind in ("line", "branch", "fsm")
+             if args.coverage or getattr(args, "coverage_" + kind) or (kind == "fsm" and args.fsm)]
+    generation = {}
+    if args.trace_level:
+        if args.trace_all and args.trace_level != "all":
+            parser.error("--trace-all conflicts with --trace-level")
+        if args.trace_level == "state-only" and args.trace_match:
+            parser.error("--trace-match requires default or all")
+        args.trace_fst = True
+        args.trace_all = args.trace_level != "state-only" and not args.trace_match
+        if args.trace_level == "default":
+            generation["hide-underscore"] = "1"
+    if args.debug_history:
+        if not (kinds or args.trace_match or args.trace_all):
+            parser.error("--debug-history requires deep tracing or coverage")
+        generation["history"] = "1"
+    if args.coverage_module:
+        if not kinds or any(not p or "\n" in p for p in args.coverage_module):
+            parser.error("--coverage-module requires coverage and a nonempty module pattern")
+        generation["coverage-modules"] = "\n".join(args.coverage_module)
+    if args.trace_all and args.trace_match:
+        parser.error("choose either --trace-all or --trace-match")
+    if args.trace_all or args.trace_match:
+        if any(not pattern or "\n" in pattern for pattern in args.trace_match):
+            parser.error("empty or multiline trace pattern")
+        generation["nets"] = "\n".join(args.trace_match or ["*"])
+        args.trace_fst = True
+    if kinds:
+        generation["coverage"] = ",".join(kinds)
+    if args.fsm:
+        specs = {}
+        for spec in args.fsm:
+            path, _, states = spec.partition("=")
+            if not path or path in specs or re.search(r"[\t\n\r]", path) or not re.fullmatch(r"[0-9]+(,[0-9]+)*", states):
+                parser.error("expected a unique --fsm PATH=0,1,...")
+            values = [int(state) for state in states.split(",")]
+            if max(values) >= 2**64 or len(set(values)) != len(values):
+                parser.error("expected distinct unsigned 64-bit FSM states")
+            specs[path] = ",".join(map(str, values))
+        generation["fsms"] = "\n".join(f"{k}={v}" for k, v in specs.items())
+    if args.trace_fst:
+        generation["waveform"] = "1"
+    if args.trace_level == "default" and not args.trace_match:
+        generation["trace-limits"] = "sv"
+    return generation
+
+
 def argument_parser(version_text=None):
     parser = argparse.ArgumentParser(
         prog="grhsim", allow_abbrev=False, description=__doc__,
@@ -124,21 +190,7 @@ AI agent instructions (read the GRHSIM skill):
                         help="allow parallel scheduling of stateful DPI calls with 'all'")
     parser.add_argument("--firrtl-layer", action="append", default=[], metavar="PATH",
                         help="enable a FIRRTL layer and its ancestors (repeatable), append .* for descendants")
-    parser.add_argument("--trace-fst", action="store_true", help="emit on-demand FST waveform support")
-    parser.add_argument("--trace-level", choices=("state-only", "default", "all"),
-                        help="FST selection (default skips private nets, large memories and very wide signals)")
-    parser.add_argument("--trace-all", action="store_true", help="include named internal nets in FST")
-    parser.add_argument("--trace-match", action="append", default=[], metavar="GLOB",
-                        help="trace matching internal net paths in addition to ports and state (repeatable)")
-    parser.add_argument("--debug-history", action="store_true",
-                        help="reconstruct discarded deterministic registers by stepping Debug from reset")
-    parser.add_argument("--coverage", action="store_true", help="reconstruct line, branch and FSM coverage")
-    for kind in ("line", "branch", "fsm"):
-        parser.add_argument("--coverage-" + kind, action="store_true", help=f"reconstruct {kind} coverage")
-    parser.add_argument("--coverage-module", action="append", default=[], metavar="GLOB",
-                        help="limit automatic discovery to matching module names (repeatable)")
-    parser.add_argument("--fsm", action="append", default=[], metavar="PATH=STATES",
-                        help="track a register and its expected integer states, e.g. --fsm phase=0,1,2")
+    debug_arguments(parser)
     parser.add_argument("--snapshot", action="store_true", help="emit model save and restore methods")
     parser.add_argument("--backdoor", action="store_true",
                         help="emit state read/write methods and backdoor-index.tsv")
@@ -281,48 +333,7 @@ def parse_args():
             parser.error(f"use {args.query} alone")
         print(query_installation(args.query))
         sys.exit(0)
-    kinds = [kind for kind in ("line", "branch", "fsm")
-             if args.coverage or getattr(args, "coverage_" + kind) or (kind == "fsm" and args.fsm)]
-    generation = {}
-    if args.trace_level:
-        if args.trace_all and args.trace_level != "all":
-            parser.error("--trace-all conflicts with --trace-level")
-        if args.trace_level == "state-only" and args.trace_match:
-            parser.error("--trace-match requires default or all")
-        args.trace_fst = True
-        args.trace_all = args.trace_level != "state-only" and not args.trace_match
-        if args.trace_level == "default":
-            generation["hide-underscore"] = "1"
-    if args.debug_history:
-        if not (kinds or args.trace_match or args.trace_all):
-            parser.error("--debug-history requires deep tracing or coverage")
-        generation["history"] = "1"
-    if args.coverage_module:
-        if not kinds or any(not p or "\n" in p for p in args.coverage_module):
-            parser.error("--coverage-module requires coverage and a nonempty module pattern")
-        generation["coverage-modules"] = "\n".join(args.coverage_module)
-    if args.trace_all and args.trace_match:
-        parser.error("choose either --trace-all or --trace-match")
-    if args.trace_all or args.trace_match:
-        if any(not pattern or "\n" in pattern for pattern in args.trace_match):
-            parser.error("empty or multiline trace pattern")
-        generation["nets"] = "\n".join(args.trace_match or ["*"])
-        args.trace_fst = True
-    if kinds:
-        generation["coverage"] = ",".join(kinds)
-    if args.fsm:
-        specs = {}
-        for spec in args.fsm:
-            path, _, states = spec.partition("=")
-            if not path or path in specs or re.search(r"[\t\n\r]", path) or not re.fullmatch(r"[0-9]+(,[0-9]+)*", states):
-                parser.error("expected a unique --fsm PATH=0,1,...")
-            values = [int(state) for state in states.split(",")]
-            if max(values) >= 2**64 or len(set(values)) != len(values):
-                parser.error("expected distinct unsigned 64-bit FSM states")
-            specs[path] = ",".join(map(str, values))
-        generation["fsms"] = "\n".join(f"{k}={v}" for k, v in specs.items())
-    if args.trace_fst:
-        generation["waveform"] = "1"
+    generation = debug_generation(parser, args)
     if args.snapshot:
         generation["snapshot"] = "1"
     if not re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", args.top_module):
@@ -336,8 +347,8 @@ def parse_args():
     if not sources:
         parser.error("provide source files or a file list with -f or -F")
     mixed = any(source["language"] == "firrtl" for source in sources)
-    if args.trace_level == "default" and not args.trace_match:
-        generation["trace-limits"] = "mixed" if mixed else "sv"
+    if mixed and "trace-limits" in generation:
+        generation["trace-limits"] = "mixed"
     # Honor the same disabled SRAM read policy as the generated SV wrappers.
     defines = {part.partition("=")[0] for opt in flags if opt.startswith(("-D", "+define+"))
                for part in (opt[2:] if opt.startswith("-D") else opt[8:]).split("+")}
@@ -582,7 +593,7 @@ def main():
         else:
             import runpy
             build = runpy.run_path(str(HERE / "grhsim_uvm.py"))["build"]
-        build(sys.argv[1:], read_inputs, emit_model)
+        build(sys.argv[1:], read_inputs, emit_model, debug_arguments, debug_generation, query_installation)
         return
     emit_model(*parse_args())
 

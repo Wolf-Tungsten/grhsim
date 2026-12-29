@@ -177,9 +177,10 @@ svvm-model:
 # The CLI invokes these after elaborating an explicit SVVM partition.
 .PHONY: svvm-partition-model svvm-partition-dpi
 svvm-partition-model:
-	$(MAKE) -C "$(MODEL_DIR)" CPPFLAGS=-fPIC
+	$(MAKE) -C "$(MODEL_DIR)" CPPFLAGS='-fPIC $(if $(MODEL_FST_INCLUDE),-I"$(MODEL_FST_INCLUDE)")'
 	$(CXX) -std=c++20 -fPIC -shared -Iwolvrix/include -I"$(MODEL_DIR)" \
-		"$(MODEL_DIR)/adapter.cpp" "$(MODEL_DIR)/libgrhsim_$(MODEL_TOP).a" -o "$(MODEL_DIR)/model.so"
+		"$(MODEL_DIR)/adapter.cpp" "$(MODEL_DIR)/libgrhsim_$(MODEL_TOP).a" \
+		$(if $(MODEL_FST_LIBRARY),"$(MODEL_FST_LIBRARY)" -lz) -o "$(MODEL_DIR)/model.so"
 
 svvm-partition-dpi:
 	$(CXX) -std=c++20 -fPIC -shared -Iinclude -I"$(UVM_CORE)/src/dpi" \
