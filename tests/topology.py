@@ -119,6 +119,26 @@ class Topology(unittest.TestCase):
             self.assertEqual([args for args in passes().values() if args], [["-gen-flatten-profile=0"]])
             self.assertEqual(session.read_sources.call_args.kwargs["generation_args"], [])
 
+    def test_four_state_mapping_options(self):
+        for flags, generation, packed in [
+                ([], {}, True), (["--no-packed-logic"], {}, False),
+                (["--packed-logic"], {"snapshot": "1"}, False),
+                (["--packed-logic"], {"waveform": "1"}, False)]:
+            with self.subTest(flags=flags, generation=generation):
+                args = cli["argument_parser"]().parse_args([
+                    "--top-module", "dut", "--logic-domain", "4state", "--randomize-initial-x",
+                    "--simplify-stats", "stats.json", *flags])
+                session = Mock()
+                session.history.return_value = [{"success": True, "changed": False}]
+                with redirect_stdout(io.StringIO()):
+                    cli["generate"](session, "dut", {"sources": []}, "out", generation=generation,
+                                    logic_domain=args.logic_domain, randomize_initial_x=args.randomize_initial_x,
+                                    packed_logic=args.packed_logic, simplify_stats=args.simplify_stats)
+                calls = {call.args[0]: call.kwargs["args"] for call in session.run_pass.call_args_list}
+                self.assertEqual("-packed-logic=1" in calls["grhsim-simplify-two-state-map"], packed)
+                self.assertIn("-capacity=8" if packed else "-capacity=64", calls["grhsim-partition-cones"])
+                self.assertIn("-model-output=stats.json", calls["grhsim-stats"])
+
     def test_generation_source(self):
         with self.machine(range(16)) as affinity:
             self.assertEqual(cli["topology"]("1x16"), (1, 16))

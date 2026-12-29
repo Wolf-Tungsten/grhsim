@@ -11,9 +11,8 @@ The default base image is `grhsim-test:ubuntu22.04-clang22.1.8`. Set
 `WHEEL_BASE` to use a compatible local image. It needs CPython 3.10,
 pip, GNU Make, Clang 22.1.8, libstdc++ 11 headers and `zlib1g-dev` on x86-64.
 The wheel ships libfst and uses system zlib (`-lz`).
-To build the base image from the playground root, run
-`make -C docker/grhsim build check`. Docker installs Clang 22.1.8 from
-the LLVM repository for Ubuntu 22.04.
+If the default image is unavailable, pass `WHEEL_BASE=your-image:tag` to
+the Make target using a local Ubuntu 22.04 image with these dependencies.
 
 The first build downloads dependencies. Adjust
 `CMAKE_BUILD_PARALLEL_LEVEL` to change the default four build jobs.

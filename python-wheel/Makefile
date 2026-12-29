@@ -45,6 +45,7 @@ test-wheel:
 		test -f "$$wheel" || { echo "No GRHSIM wheels in $(WHEEL_DIR)" >&2; exit 1; }; \
 		docker run --rm --network none -w /work \
 			-v "$$wheel:/wheels/$${wheel##*/}:ro" \
+			-v "$(ROOT)/tests/uvm/dpi_header.c:/work/tests/uvm/dpi_header.c:ro" \
 			-v "$(ROOT)/Makefile:/work/Makefile:ro" -v "$(CURDIR)/test-wheel.sh:/test-wheel.sh:ro" \
 			"$(WHEEL_BASE)" bash /test-wheel.sh "/wheels/$${wheel##*/}"; \
 	done

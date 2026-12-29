@@ -85,6 +85,7 @@ def argument_parser(version_text=None):
         usage="%(prog)s [--cc] [--trace-fst | --trace-all | --trace-match GLOB] [--coverage] "
               "[--snapshot] [--backdoor] [--threads N|GxC] [--threads-dpi {none,all}] --top-module TOP "
               "[--Mdir DIR] [input options] FILE ...\n"
+              "       %(prog)s --uvm --top TOP --dut TOP.INSTANCE [--dut ...] [--run] FILE ...\n"
               "       %(prog)s (--cflags | --ldflags | --fst-include | --fst-library | --skill-path)",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=f"""inputs:
@@ -103,6 +104,22 @@ AI agent instructions (read the GRHSIM skill):
     parser.add_argument("--version", action="version", version=version_text)
     parser.add_argument("--cc", action="store_true", help="emit C++ and a Makefile (default)")
     parser.add_argument("--threads", default="1", help="N or GxC, 1 to 256 simulation threads")
+    parser.add_argument("--logic-domain", choices=("2state", "4state"), default="2state",
+                        help="map RTL to two-state logic, optionally preserving X/Z via paired ports")
+    parser.add_argument("--guarded-four-state", action="store_true",
+                        help="specialize four-state simulation with checked writes and replay on X/Z")
+    init = parser.add_mutually_exclusive_group()
+    init.add_argument("--randomize-uninitialized", action="store_true",
+                        help="randomize implicit four-state SV storage initializers")
+    init.add_argument("--randomize-initial-x", action="store_true",
+                      help="emit randomize_initial_x() for residual storage X after time zero settles")
+    parser.add_argument("--packed-logic", action=argparse.BooleanOptionalAction, default=None,
+                        help="pack private four-state values (default with --randomize-initial-x)")
+    parser.add_argument("--simplify-stats", metavar="PATH", help="write simplified model statistics")
+    parser.add_argument("--firrtl-init", choices=("unknown", "zero", "random"), default="unknown",
+                        help="initial contents of FIRRTL state")
+    parser.add_argument("--firrtl-invalid", choices=("firtool", "firtool-sv", "unknown", "zero"), default="firtool",
+                        help="FIRRTL invalid-value policy")
     parser.add_argument("--threads-dpi", choices=("none", "all"), default="none",
                         help="allow parallel scheduling of stateful DPI calls with 'all'")
     parser.add_argument("--firrtl-layer", action="append", default=[], metavar="PATH",
@@ -131,7 +148,7 @@ AI agent instructions (read the GRHSIM skill):
         ("--skill-path", "GRHSIM SKILL.md path"),
         ("--fst-include", "libfst include directory"),
         ("--fst-library", "libfst archive path"),
-        ("--cflags", "include flags for FST waveform support"),
+        ("--cflags", "include flags for FST and DPI-C"),
         ("--ldflags", "FST and zlib link flags to place after the model archive"),
     ):
         mode.add_argument(query, action="store_const", dest="query", const=query,
@@ -152,7 +169,11 @@ def query_installation(query):
     if query in ("--fst-include", "--cflags"):
         include = HERE / "include" if __package__ else HERE.parent / "wolvrix/external/libfst/src"
         require_file(include / "fstapi.h")
-        return include if query == "--fst-include" else shlex.quote(f"-I{include}")
+        if query == "--fst-include":
+            return include
+        dpi = HERE / "include" if __package__ else HERE.parent / "include"
+        require_file(dpi / "svdpi.h")
+        return shlex.join(f"-I{path}" for path in dict.fromkeys((dpi, include)))
 
     lib = HERE / "lib" if __package__ else HERE.parent / "build/wolvrix"
     fst = require_file(lib / "libwolvrix-libfst.a")
@@ -320,19 +341,36 @@ def parse_args():
     # Honor the same disabled SRAM read policy as the generated SV wrappers.
     defines = {part.partition("=")[0] for opt in flags if opt.startswith(("-D", "+define+"))
                for part in (opt[2:] if opt.startswith("-D") else opt[8:]).split("+")}
-    model_options = dict(backdoor=args.backdoor, sim_threads=args.threads,
-                         threads_dpi=args.threads_dpi, generation=generation)
+    model_options = dict(logic_domain=args.logic_domain, backdoor=args.backdoor,
+                         packed_logic=args.packed_logic, simplify_stats=args.simplify_stats,
+                         sim_threads=args.threads, threads_dpi=args.threads_dpi, generation=generation)
+    if args.randomize_uninitialized:
+        if args.logic_domain != "4state":
+            parser.error("--randomize-uninitialized requires --logic-domain 4state")
+        model_options["randomize_uninitialized"] = True
+    if args.randomize_initial_x:
+        if args.logic_domain != "4state" or args.guarded_four_state:
+            parser.error("--randomize-initial-x requires a single --logic-domain 4state model")
+        model_options["randomize_initial_x"] = True
+    if args.guarded_four_state:
+        if args.logic_domain != "4state":
+            parser.error("--guarded-four-state requires --logic-domain 4state")
+        if (args.threads != "1x1" or args.threads_dpi != "none" or args.backdoor or args.trace_fst or
+                args.snapshot or kinds or args.trace_all or args.trace_match):
+            parser.error("--guarded-four-state requires single-threaded simulation without debug features")
+        model_options["variant"] = "fast"
     lower_threads = min(16, os.cpu_count() or 1) if "nets" in generation else 4
     return args.top_module, args.output, model_options, dict(
         sources=sources, tops=[args.top_module], slang_args=flags,
-        firrtl_options={"resource_roots": includes, "lower_threads": lower_threads, "invalid_policy": "firtool",
+        firrtl_options={"resource_roots": includes, "lower_threads": lower_threads,
+                        "invalid_policy": args.firrtl_invalid, "init_policy": args.firrtl_init,
                         "enabled_layers": args.firrtl_layer,
                         "randomize_disabled_reads": "RANDOMIZE_GARBAGE_ASSIGN" in defines},
     )
 
 
 def reconstruct_modules(run, threads):
-    run("grhsim-simplify-two-state", threads, "-all-graphs")
+    run("grhsim-simplify-two-state-map", threads, "-all-graphs")
     run("grhsim-reconstruct-idioms")
     run("grhsim-reconstruct-verify")
 
@@ -391,7 +429,9 @@ def partition_model(run, common, sim_threads, threads_dpi, *, capacity=None, eps
 
 
 def generate(session, top, request, output, reconstruct=None, *, backdoor=False, sim_threads=1,
-             threads_dpi="none", generation=None):
+             threads_dpi="none", generation=None, logic_domain="2state", variant=None,
+             randomize_uninitialized=False, randomize_initial_x=False,
+             packed_logic=None, simplify_stats=None):
     generation = generation or {}
 
     def arguments(*keys):
@@ -412,7 +452,12 @@ def generate(session, top, request, output, reconstruct=None, *, backdoor=False,
     if not session.history()[-1]["success"]:
         raise RuntimeError("source ingestion failed")
 
+    private_state = (not backdoor and not reconstruct
+                     and not any(key in generation for key in ("bindings", "waveform", "snapshot")))
+
     def run(name, *options, keep_symbols=False):
+        if private_state and randomize_initial_x and name == "grhsim-simplify-state":
+            options = (*options, "-unread-pairs=1")
         session.run_pass(name, design=design, args=[*options, *pass_args.get(name, ())],
                          keep_declared_symbols=keep_symbols)
         result = session.history()[-1]
@@ -424,11 +469,23 @@ def generate(session, top, request, output, reconstruct=None, *, backdoor=False,
     print(f"grhsim: flattening and simplifying {top}", flush=True)
     run("xmr-resolve", keep_symbols=True)
     # Debug expressions and coverage need the original source operations.
-    if not reconstruct:
+    if not reconstruct and logic_domain == "2state":
         reconstruct_modules(run, threads)
     run("hier-flatten", threads, "-sym-protect=stateful", keep_symbols=True)
     common = [f"-top={top}", threads]
-    for step in ("two-state", "import", "normalize"):
+    mapping = [f"-logic-domain={logic_domain}"]
+    if randomize_uninitialized:
+        mapping.append("-randomize-uninitialized=1")
+    if randomize_initial_x:
+        mapping.append("-randomize-initial-x=1")
+    packed_logic = (logic_domain == "4state" and not variant and private_state
+                    and (randomize_initial_x if packed_logic is None else packed_logic))
+    if packed_logic:
+        mapping.append("-packed-logic=1")
+    if variant:
+        mapping.append(f"-guarded-variant={variant}")
+    run("grhsim-simplify-two-state-map", *common, *mapping)
+    for step in ("import", "normalize"):
         run("grhsim-simplify-" + step, *common)
     if reconstruct:
         run("grhsim-emit", *common, f"-reconstruct={reconstruct}", f"-output={output}")
@@ -437,8 +494,12 @@ def generate(session, top, request, output, reconstruct=None, *, backdoor=False,
     simplify_model(run, common)
     reconstruct_flat(run, common)
     run("grhsim-simplify-verify", *common)
+    if simplify_stats:
+        run("grhsim-stats", "-part=simplify", *common, f"-model-output={simplify_stats}")
     print(f"grhsim: partitioning {top}", flush=True)
-    groups, cores = partition_model(run, common, sim_threads, threads_dpi)
+    # Smaller partitions limit the work woken by a change to either plane.
+    capacity = 8 if packed_logic and randomize_initial_x else None
+    groups, cores = partition_model(run, common, sim_threads, threads_dpi, capacity=capacity)
 
     print(f"grhsim: emitting C++ for {top}", flush=True)
     emit = [*common, "-dispatch=gsim-byte", "-elide-perf-counters=1"]
@@ -449,6 +510,39 @@ def generate(session, top, request, output, reconstruct=None, *, backdoor=False,
     run("grhsim-partition-skeleton", *emit, "-max-tu-bytes=1048576", "-max-tu-functions=64")
     run("grhsim-emit", *common, *state_access, f"-cache-groups={groups}", f"-group-cores={cores}",
         f"-output={output}")
+
+
+def combine_guarded(model, top, manifest, fallback):
+    """Package both partitions with one copy of the shared runtime."""
+    stem = f"grhsim_{top}_fallback"
+    if fallback["class"] != f"GrhSIM_{top}_Fallback":
+        raise RuntimeError("installed Wolvrix lacks guarded four-state support")
+    extra = [name for name in fallback["sources"] if name != f"{stem}_runtime.cpp"]
+    (model / f"{stem}_runtime.cpp").unlink()
+    manifest["sources"].extend(extra)
+    manifest["guarded_four_state"] = True
+    manifest["fallback_publications"] = fallback["compute_publications"]
+    makefile = model / "Makefile"
+    prefix, rest = makefile.read_text().split("SOURCES :=", 1)
+    _, suffix = rest.split("\nOBJECTS :=", 1)
+    rules = prefix + "SOURCES := " + " \\\n    ".join(manifest["sources"]) + "\nOBJECTS :=" + suffix
+    rules = rules.replace("HEADERS :=", f"HEADERS := {stem}.hpp {stem}_internal.hpp {stem}_runtime.hpp {stem}_tables.hpp")
+    rules += f"""
+ifeq ($(GRHSIM_MODEL_PCH),1)
+FALLBACK_PCH := {stem}_internal.hpp.pch
+$(FALLBACK_PCH): {stem}_internal.hpp $(HEADERS) Makefile
+\t$(CXX) $(CPPFLAGS) $(CXXFLAGS) -x c++-header $< -o $@.tmp
+\tmv $@.tmp $@
+$(filter {stem}_tu%.o {stem}_api.o,$(OBJECTS)): %.o: %.cpp $(FALLBACK_PCH)
+\t$(CXX) $(CPPFLAGS) $(CXXFLAGS) -include-pch $(FALLBACK_PCH) -c $< -o $@
+endif
+"""
+    rules = rules.replace("rm -f $(OBJECTS)", f"rm -f {stem}_internal.hpp.pch {stem}_internal.hpp.pch.tmp $(OBJECTS)")
+    makefile.write_text(rules)
+    units = [model / name for name in manifest["sources"]] + list(model.glob("*.hpp"))
+    manifest.update(cpp_files=len(units), cpp_bytes=sum(path.stat().st_size for path in units),
+                    cpp_lines=sum(path.read_bytes().count(b"\n") for path in units))
+    (model / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
 
 def previous_sources(output, top):
@@ -465,6 +559,11 @@ def previous_sources(output, top):
                 and manifest.get("header") == f"grhsim_{top}.hpp" and isinstance(manifest.get("sources"), list)):
             previous = {name for name in manifest["sources"]
                         if isinstance(name, str) and re.fullmatch(rf"grhsim_{top}_((tu|tables)[0-9]+|debug[0-9]*)\.cpp", name)}
+            if manifest.get("guarded_four_state"):
+                stem = f"grhsim_{top}_fallback"
+                previous.update(name for name in manifest["sources"] if isinstance(name, str)
+                                and re.fullmatch(rf"{stem}_((tu|tables)[0-9]+|api)\.cpp", name))
+                previous.update(stem + suffix for suffix in (".hpp", "_internal.hpp", "_runtime.hpp", "_tables.hpp"))
             if manifest.get("backdoor_index") == "backdoor-index.tsv":
                 previous.add("backdoor-index.tsv")
             return previous
@@ -477,7 +576,16 @@ def main():
         return
     if not __package__:
         use_release_python()
-    top, output, model_options, request = parse_args()
+    if "--uvm" in sys.argv[1:]:
+        if __package__:
+            raise ValueError("--uvm currently requires the GRHSIM source checkout")
+        import runpy
+        runpy.run_path(str(HERE / "grhsim_uvm.py"))["build"](sys.argv[1:], read_inputs, emit_model)
+        return
+    emit_model(*parse_args())
+
+
+def emit_model(top, output, model_options, request):
     if __package__:
         from . import wolvrix
     else:
@@ -500,6 +608,13 @@ def main():
             production["bindings"] = str(bindings)
             if "nets" in generation:
                 production["deep-trace"] = "1"
+        fallback = None
+        if model_options.get("variant") == "fast":
+            if observe:
+                raise ValueError("guarded four-state simulation cannot reconstruct debug expressions")
+            with wolvrix.Session() as session:
+                generate(session, top, request, model, generation=production, **dict(model_options, variant="fallback"))
+            fallback = json.loads((model / "manifest.json").read_text())
         with wolvrix.Session() as session:
             generate(session, top, request, model, generation=production, **model_options)
         if observe:
@@ -511,6 +626,8 @@ def main():
         manifest = json.loads((model / "manifest.json").read_text())
         if manifest["header"] != f"grhsim_{top}.hpp" or manifest["class"] != f"GrhSIM_{top}":
             raise RuntimeError(f"unexpected generated model name for {top}")
+        if fallback:
+            combine_guarded(model, top, manifest, fallback)
         if observe:
             debug = f"grhsim_{top}_debug"
             sources = sorted(p.name for p in model.glob(f"{debug}*.cpp"))

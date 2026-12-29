@@ -17,7 +17,8 @@ py_install: submodules
 	"$(VENV)/bin/python" -m pip install "pip>=23.1"
 	"$(VENV)/bin/python" -m pip install --verbose --force-reinstall \
 		--config-settings=build-dir="$(CURDIR)/build/wolvrix" \
-		--config-settings='build.targets=wolvrix_python;wolvrix-libfst' ./wolvrix
+		--config-settings='build.targets=wolvrix_python;wolvrix-libfst;svvm' ./wolvrix
+	@test -x build/wolvrix/bin/svvm
 	"$(VENV)/bin/python" -I -c 'import wolvrix; wolvrix.Session().close()'
 	@bin/grhsim --fst-include
 	@bin/grhsim --fst-library
@@ -41,6 +42,22 @@ example:
 
 GRHSIM_BIN ?= $(CURDIR)/bin/grhsim
 GRHSIM_COVERAGE_BIN ?= $(CURDIR)/bin/grhsim-coverage
+
+UVM_EXAMPLE_DIR ?= build/uvm_example
+.PHONY: uvm_example
+uvm_example:
+	"$(GRHSIM_BIN)" --uvm --top uvm_example --dut uvm_example.dut \
+		--Mdir "$(UVM_EXAMPLE_DIR)" example/Adder.sv example/uvm_example.sv --run
+
+DPI_TEST_DIR ?= build/dpi
+.PHONY: test-dpi-header
+test-dpi-header:
+	mkdir -p "$(DPI_TEST_DIR)"
+	$(CC) -std=c11 $$($(GRHSIM_BIN) --cflags) tests/uvm/dpi_header.c -o "$(DPI_TEST_DIR)/dpi-c"
+	$(CXX) -std=c++20 -x c++ $$($(GRHSIM_BIN) --cflags) tests/uvm/dpi_header.c -o "$(DPI_TEST_DIR)/dpi-cxx"
+	"$(DPI_TEST_DIR)/dpi-c"
+	"$(DPI_TEST_DIR)/dpi-cxx"
+
 DEBUG_DIR ?= build/debug
 .PHONY: example-debug
 example-debug:
@@ -124,6 +141,50 @@ test-coverage:
 	@mkdir -p "$(COVERAGE_TEST_DIR)"
 	TMPDIR="$(abspath $(COVERAGE_TEST_DIR))" "$(PYTHON)" -I tests/coverage_report.py
 
+# Experimental edge-driven SV testbench. Requires the separate wolvrix-svvm build.
+SVVM_BUILD ?= $(CURDIR)/wolvrix/build
+.PHONY: test-svvm-accumulator
+test-svvm-accumulator: example
+	$(CXX) -std=c++20 -I"$(EXAMPLE_DIR)" -Iwolvrix/include tests/uvm/accumulator.cpp \
+		"$(EXAMPLE_DIR)/libgrhsim_Accumulator.a" -L"$(SVVM_BUILD)" -lwolvrix-svvm \
+		-Wl,-rpath,"$(abspath $(SVVM_BUILD))" -o "$(EXAMPLE_DIR)/svvm-sim"
+	"$(EXAMPLE_DIR)/sim" >"$(EXAMPLE_DIR)/reference.txt"
+	"$(EXAMPLE_DIR)/svvm-sim" tests/uvm/accumulator.sv >"$(EXAMPLE_DIR)/interpreted.txt"
+	diff -u "$(EXAMPLE_DIR)/reference.txt" "$(EXAMPLE_DIR)/interpreted.txt"
+	"$(EXAMPLE_DIR)/svvm-sim" tests/uvm/object_driver.sv "$(UVM_CORE)/src/uvm_pkg.sv" >"$(EXAMPLE_DIR)/object.txt"
+	diff -u "$(EXAMPLE_DIR)/reference.txt" "$(EXAMPLE_DIR)/object.txt"
+	sed 's/check(3, 10)/check(3, 11)/' tests/uvm/accumulator.sv >"$(EXAMPLE_DIR)/bad.sv"
+	@if "$(EXAMPLE_DIR)/svvm-sim" "$(EXAMPLE_DIR)/bad.sv" >"$(EXAMPLE_DIR)/negative.log" 2>&1; then \
+		echo "Missed scoreboard error" >&2; exit 1; \
+	fi
+	grep -F 'SV monitor mismatch at cycle 3' "$(EXAMPLE_DIR)/negative.log"
+
+.PHONY: test-svvm-package
+test-svvm-package:
+	@mkdir -p "$(EXAMPLE_DIR)"
+	$(CXX) -std=c++20 -Iwolvrix/include tests/uvm/package.cpp \
+		-L"$(SVVM_BUILD)" -lwolvrix-svvm -Wl,-rpath,"$(abspath $(SVVM_BUILD))" -o "$(EXAMPLE_DIR)/package"
+	"$(EXAMPLE_DIR)/package" "$(UVM_CORE)/src/uvm_pkg.sv"
+
+.PHONY: svvm-model
+svvm-model:
+	$(GRHSIM_BIN) --cc --top-module Accumulator --Mdir "$(EXAMPLE_DIR)" \
+		example/Accumulator.fir example/Adder.sv
+	$(MAKE) -C "$(EXAMPLE_DIR)" CPPFLAGS=-fPIC
+	$(CXX) -std=c++20 -fPIC -shared -I"$(EXAMPLE_DIR)" -Iwolvrix/include tests/uvm/model.cpp \
+		"$(EXAMPLE_DIR)/libgrhsim_Accumulator.a" -o "$(EXAMPLE_DIR)/accumulator.so"
+
+# The source CLI invokes these after elaborating an explicit SVVM partition.
+.PHONY: svvm-partition-model svvm-partition-dpi
+svvm-partition-model:
+	$(MAKE) -C "$(MODEL_DIR)" CPPFLAGS=-fPIC
+	$(CXX) -std=c++20 -fPIC -shared -Iwolvrix/include -I"$(MODEL_DIR)" \
+		"$(MODEL_DIR)/adapter.cpp" "$(MODEL_DIR)/libgrhsim_$(MODEL_TOP).a" -o "$(MODEL_DIR)/model.so"
+
+svvm-partition-dpi:
+	$(CXX) -std=c++20 -fPIC -shared -Iinclude -I"$(UVM_CORE)/src/dpi" \
+		tests/uvm/regex.cpp -o "$(MODEL_DIR)/regex.so"
+
 NIX ?= nix
 NIX_TEST_DIR ?= $(CURDIR)/build/nix
 NIX_FLAGS ?= --extra-experimental-features 'nix-command flakes'
@@ -145,3 +206,96 @@ nix-check: check-nix
 	$(NIX) $(NIX_FLAGS) flake check --print-build-logs
 	$(NIX) $(NIX_FLAGS) develop --command $(MAKE) example example-debug \
 		EXAMPLE_DIR="$(NIX_TEST_DIR)/example" DEBUG_DIR="$(NIX_TEST_DIR)/debug"
+
+MAP_DIR ?= $(CURDIR)/build/map
+MAP_ENCODINGS := test-map-packed test-map-split test-map-default test-map-observable
+MAP_TESTS := test-map-two test-map-wildcards test-map-index test-map-four test-map-storage test-map-control test-map-host test-map-mem test-map-array test-map-shape test-map-known test-map-guarded \
+	test-map-power test-map-power-guarded test-map-power-mem test-map-power-mem-guarded test-map-residual test-map-sync test-map-tree test-map-decoder \
+	test-map-pairs test-map-pairs-backdoor $(MAP_ENCODINGS) test-map-feedback
+.PHONY: test-map $(MAP_TESTS) test-map-invalid test-map-encoding
+test-map: $(MAP_TESTS) test-map-invalid test-map-encoding
+test-map-two test-map-four: MAP_TOP := MapProbe
+test-map-wildcards: MAP_TOP := Wildcards
+test-map-index: MAP_TOP := Index
+test-map-storage: MAP_TOP := Storage
+test-map-control: MAP_TOP := Control
+test-map-host: MAP_TOP := Host
+test-map-mem: MAP_TOP := Mem
+test-map-array: MAP_TOP := Array
+test-map-shape: MAP_TOP := Shape
+test-map-known: MAP_TOP := Known
+test-map-tree: MAP_TOP := Tree
+test-map-decoder: MAP_TOP := Decoder
+test-map-decoder: MAP_EXT := fir
+test-map-guarded: MAP_TOP := Guarded
+test-map-guarded: MAP_FLAGS := --guarded-four-state
+test-map-power test-map-power-guarded: MAP_TOP := Power
+test-map-power test-map-power-guarded: MAP_BENCH := power
+test-map-power: MAP_FLAGS := --randomize-uninitialized
+test-map-power-guarded: MAP_FLAGS := --randomize-uninitialized --guarded-four-state
+test-map-power-mem test-map-power-mem-guarded: MAP_TOP := Mem
+test-map-power-mem-guarded: MAP_BENCH := power-mem
+test-map-residual: MAP_TOP := Mem
+test-map-residual: MAP_EXT := fir
+test-map-residual: MAP_FLAGS := --firrtl-init random --firrtl-invalid firtool-sv --randomize-initial-x --snapshot
+test-map-pairs test-map-pairs-backdoor: MAP_TOP := Pairs
+test-map-pairs test-map-pairs-backdoor: MAP_BENCH := pairs
+test-map-pairs test-map-pairs-backdoor: MAP_FLAGS := --randomize-initial-x
+test-map-pairs-backdoor: MAP_FLAGS += --backdoor
+$(MAP_ENCODINGS): MAP_TOP := Packed
+$(MAP_ENCODINGS): MAP_BENCH := packed
+$(MAP_ENCODINGS): MAP_FLAGS := --randomize-initial-x
+test-map-pairs test-map-pairs-backdoor test-map-split: MAP_FLAGS += --no-packed-logic
+test-map-packed test-map-observable test-map-feedback: MAP_FLAGS += --packed-logic
+test-map-feedback test-map-pairs test-map-pairs-backdoor: MAP_STATS = --simplify-stats "$(MAP_DIR)/$@/stats.json"
+test-map-observable: MAP_FLAGS += --snapshot
+test-map-feedback: MAP_TOP := Feedback
+test-map-feedback: MAP_EXT := fir
+test-map-sync: MAP_TOP := Sync
+test-map-power-mem test-map-power-mem-guarded test-map-sync: MAP_FLAGS := --firrtl-init random --firrtl-invalid firtool-sv
+test-map-power-mem-guarded: MAP_FLAGS += --guarded-four-state
+test-map-array test-map-mem test-map-shape test-map-power-mem test-map-power-mem-guarded test-map-sync: MAP_EXT := fir
+test-map-two: MAP_BENCH := bench
+$(MAP_TESTS): MAP_BENCH ?= $(patsubst test-map-%,%,$@)
+$(MAP_TESTS):
+	$(GRHSIM_BIN) --top-module $(MAP_TOP) $(MAP_FLAGS) $(MAP_STATS) $(if $(filter-out test-map-two test-map-wildcards,$@),--logic-domain 4state) \
+		--Mdir "$(MAP_DIR)/$@" tests/map/$(MAP_TOP).$(or $(MAP_EXT),sv)
+	$(MAKE) -C "$(MAP_DIR)/$@"
+	$(CXX) -O3 -std=c++20 -I"$(MAP_DIR)/$@" tests/map/$(MAP_BENCH).cpp \
+		"$(MAP_DIR)/$@/libgrhsim_$(MAP_TOP).a" -o "$(MAP_DIR)/$@/sim"
+	"$(MAP_DIR)/$@/sim" $(if $(filter $(MAP_ENCODINGS),$@),"$(MAP_DIR)/$@/values")
+	$(if $(filter test-map-pairs%,$@),grep -F '"unread-pairs": $(if $(filter test-map-pairs,$@),1,0)' "$(MAP_DIR)/$@/stats.json")
+	$(if $(filter test-map-feedback,$@),grep -F '"fixed_point_count": 0' "$(MAP_DIR)/$@/stats.json")
+
+test-map-encoding: $(MAP_ENCODINGS)
+	grep -q 'grhsim_packed::randomize' "$(MAP_DIR)/test-map-packed/"*_tu*.cpp
+	grep -q 'grhsim_packed::randomize' "$(MAP_DIR)/test-map-default/"*_tu*.cpp
+	! grep -q 'grhsim_packed::randomize' "$(MAP_DIR)/test-map-split/"*_tu*.cpp
+	! grep -q 'grhsim_packed::randomize' "$(MAP_DIR)/test-map-observable/"*_tu*.cpp
+	cmp "$(MAP_DIR)/test-map-packed/values" "$(MAP_DIR)/test-map-split/values"
+	cmp "$(MAP_DIR)/test-map-default/values" "$(MAP_DIR)/test-map-split/values"
+	cmp "$(MAP_DIR)/test-map-observable/values" "$(MAP_DIR)/test-map-split/values"
+
+test-map-invalid:
+	@mkdir -p "$(MAP_DIR)"
+	@if $(GRHSIM_BIN) --top-module Collision --logic-domain 4state --Mdir "$(MAP_DIR)/$@" \
+		tests/map/Collision.sv >"$(MAP_DIR)/$@.log" 2>&1; then exit 1; fi
+	grep -F 'port name collision: a__bval' "$(MAP_DIR)/$@.log"
+	@if $(GRHSIM_BIN) --top-module Power --randomize-uninitialized --Mdir "$(MAP_DIR)/$@" \
+		tests/map/Power.sv >"$(MAP_DIR)/$@-random.log" 2>&1; then exit 1; fi
+	grep -F -- '--randomize-uninitialized requires --logic-domain 4state' "$(MAP_DIR)/$@-random.log"
+	@set -e; for args in "" "--logic-domain 4state --guarded-four-state" "--logic-domain 4state --randomize-uninitialized"; do \
+		if $(GRHSIM_BIN) --top-module Power --randomize-initial-x $$args --Mdir "$(MAP_DIR)/$@" \
+			tests/map/Power.sv >"$(MAP_DIR)/$@-residual.log" 2>&1; then exit 1; fi; \
+		grep -F -- '--randomize-initial-x' "$(MAP_DIR)/$@-residual.log" | grep 'error:'; \
+	done
+
+.PHONY: bench-map
+bench-map: test-map-two test-map-four
+	$(CXX) -O3 -std=c++20 -I"$(MAP_DIR)/test-map-four" tests/map/bench.cpp \
+		"$(MAP_DIR)/test-map-four/libgrhsim_MapProbe.a" -o "$(MAP_DIR)/test-map-four/bench"
+	@set -e; for run in 1 2 3 4 5 6 7; do \
+		for exe in $(if $(MAP_BASELINE),"$(MAP_BASELINE)/sim") "$(MAP_DIR)/test-map-two/sim" "$(MAP_DIR)/test-map-four/bench"; do \
+			printf '%s ' "$$exe"; "$$exe"; \
+		done; \
+	done

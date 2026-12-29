@@ -27,6 +27,7 @@ FIRRTL
 grhsim --cc --top-module Wiring --Mdir build/wiring Wiring.fir
 test -s build/wiring/grhsim_Wiring.hpp
 test "$(grhsim --cflags)" = "-I$(grhsim --fst-include)"
+test -s "$(grhsim --fst-include)/svdpi.h"
 fst=$(grhsim --fst-library)
 test "$(grhsim --ldflags)" = "$fst -lz"
 if grhsim --ldflags --cflags 2>/dev/null; then
@@ -43,7 +44,7 @@ for guide in README.md docs/{model,backdoor,coverage,waveform,xiangshan}.md; do
 done
 cp -R "$root/example" .
 
-make example example-debug GRHSIM_BIN=grhsim GRHSIM_COVERAGE_BIN=grhsim-coverage
+make test-dpi-header example example-debug GRHSIM_BIN=grhsim GRHSIM_COVERAGE_BIN=grhsim-coverage
 test -s build/debug/accumulator.fst
 test -s build/debug/html/index.html
 test -s build/debug/coverage.info

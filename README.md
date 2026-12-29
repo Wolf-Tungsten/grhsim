@@ -1,7 +1,9 @@
 # GRHSIM
 
 GRHSIM uses [Wolvrix](https://github.com/Wolf-Tungsten/wolvrix) to turn
-mixed FIRRTL, SystemVerilog and Verilog designs into two-state C++20 models.
+mixed FIRRTL, SystemVerilog and Verilog designs into C++20 models. Two-state
+simulation is the default. The source build also supports experimental
+[four-state simulation](docs/four-state.md).
 
 **v0.6.1 highlights:** [FST waveforms](docs/waveform.md#read-the-instance-tree)
 now show module instances, generate scopes and port directions. Bundle fields
@@ -88,7 +90,8 @@ cd grhsim
 ```
 
 The installer initializes the pinned Git submodules, creates `build/venv`
-and builds the Wolvrix Python bindings and FST library. The first build
+and builds the Wolvrix Python bindings, FST library and SVVM executable.
+It does not download or require UVM Core. The first build
 needs network access for Git, Python and CMake dependencies. It uses four
 build jobs by default. On a memory-constrained host, run
 `CMAKE_BUILD_PARALLEL_LEVEL=2 ./install.sh`.
@@ -260,6 +263,8 @@ grhsim-coverage --help
 | Guide | What you'll find |
 | --- | --- |
 | [Build a model](docs/model.md) | File lists, [clocked assertions](docs/model.md#clocked-systemverilog-assertions), simulation threads, C++ testbench, snapshots |
+| [Run a UVM testbench](docs/uvm.md) | Source setup, adder example, DUT selection and DPI |
+| [Four-state simulation](docs/four-state.md) | X/Z port encoding, guarded evaluation and [SVVM initialization](docs/four-state.md#initialize-four-state-storage-with-svvm) |
 | [Backdoor state access](docs/backdoor.md) | Find registers, read and write state, sample multiple signals, handle wide arrays |
 | [Record waveforms](docs/waveform.md) | FST levels, signal filters, capture windows |
 | [Measure coverage](docs/coverage.md) | Line, branch and FSM counters, [JSON for review](docs/coverage.md#review-uncovered-lines-in-json), HTML and annotated RTL |

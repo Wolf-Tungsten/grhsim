@@ -27,7 +27,7 @@ function(install_grhsim)
     install(FILES "${root}/python-wheel/README.md" DESTINATION grhsim/python-wheel COMPONENT grhsim)
     install(DIRECTORY "${root}/docs" "${root}/example" DESTINATION grhsim COMPONENT grhsim
             FILES_MATCHING PATTERN "*.md" PATTERN "*.cpp" PATTERN "*.fir" PATTERN "*.sv")
-    install(FILES external/libfst/src/fstapi.h
+    install(FILES external/libfst/src/fstapi.h "${root}/include/svdpi.h"
             DESTINATION grhsim/include COMPONENT grhsim)
     install(TARGETS wolvrix-libfst ARCHIVE DESTINATION grhsim/lib COMPONENT grhsim)
 
