@@ -9,6 +9,15 @@ import publish
 
 
 class PublishTest(unittest.TestCase):
+    def test_local_package(self):
+        with patch("sys.argv", ["publish.py", "package", "--build-dir", "local"]), \
+                patch.object(publish, "prepare_assets", return_value=[]) as prepare, \
+                patch.object(publish, "run") as run, patch.object(publish, "api") as api:
+            publish.main()
+            prepare.assert_called_once_with(unittest.mock.ANY, Path("local"))
+            run.assert_not_called()
+            api.assert_not_called()
+
     def test_existing_tag(self):
         with patch.object(publish, "api", return_value=[{"ref": "refs/tags/v1.2.3"}]):
             with self.assertRaisesRegex(ValueError, "Tag"):

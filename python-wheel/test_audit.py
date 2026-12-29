@@ -12,6 +12,7 @@ class AuditTest(unittest.TestCase):
         self.report = {
             "tags": ["cp310-cp310-manylinux_2_35_x86_64"],
             "libraries": {
+                "grhsim/bin/svvm": {"needed": ["libc.so.6"], "search_paths": []},
                 "grhsim/wolvrix/_wolvrix.so": self.extension,
                 "grhsim/wolvrix/libwolvrix-lib.so": {"needed": ["libc.so.6"], "search_paths": ["$ORIGIN"]},
             },
@@ -54,6 +55,13 @@ class AuditTest(unittest.TestCase):
 
     def test_missing_library(self):
         del self.report["libraries"]["grhsim/wolvrix/libwolvrix-lib.so"]
+        self.assertTrue(list(violations(self.report)))
+
+    def test_svvm(self):
+        runtime = self.report["libraries"]["grhsim/bin/svvm"]
+        runtime["search_paths"].append("/src/build")
+        self.assertTrue(list(violations(self.report)))
+        del self.report["libraries"]["grhsim/bin/svvm"]
         self.assertTrue(list(violations(self.report)))
 
 

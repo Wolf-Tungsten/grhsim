@@ -52,14 +52,15 @@ def digest(path):
     return sha256(path.read_bytes()).hexdigest()
 
 
-def prepare_assets(version):
-    wheel = BUILD / "dist" / f"grhsim-{version}-{PLATFORM}.whl"
-    report = BUILD / "audit" / (wheel.name + ".json")
+def prepare_assets(version, build=None):
+    build = build or BUILD
+    wheel = build / "dist" / f"grhsim-{version}-{PLATFORM}.whl"
+    report = build / "audit" / (wheel.name + ".json")
     audit = json.loads(report.read_text())
     require(audit["wheel"] == wheel.name and audit["tags"] == [PLATFORM]
             and audit["errors"] == [] and audit["sha256"] == digest(wheel),
             "Wheel does not match the successful audit")
-    dest = BUILD / "publish" / f"v{version}"
+    dest = build / "publish" / f"v{version}"
     dest.mkdir(parents=True, exist_ok=True)
     files = [dest / wheel.name, dest / "wheel-audit.json"]
     shutil.copyfile(wheel, files[0])
@@ -72,6 +73,11 @@ def prepare_assets(version):
 def notes(tag, wheel, wolvrix):
     return f"""High-performance RTL simulation for large designs with mixed FIRRTL and SystemVerilog inputs.
 
+### Simulation modes
+
+- [UVM testbenches](https://github.com/{REPO}/blob/{tag}/docs/uvm.md) (experimental): run `grhsim --uvm` with the bundled SVVM runtime and DPI header. Set `UVM_CORE` to your own UVM source tree.
+- [Four-state RTL](https://github.com/{REPO}/blob/{tag}/docs/four-state.md) (experimental): use `--logic-domain 4state` for X/Z tracking. Ordinary RTL and the UVM DUT interface remain two-state by default.
+
 ### Install on x86-64 Linux
 
 Use CPython 3.10 and glibc 2.35 or newer. The Ubuntu 22.04 test image
@@ -80,6 +86,7 @@ includes Clang 22.1.8, GNU Make and zlib development files (`zlib1g-dev`).
 ```sh
 python3 -m pip install https://github.com/{REPO}/releases/download/{tag}/{wheel}
 grhsim --version
+grhsim --uvm --help
 grhsim --skill-path
 ```
 
@@ -100,10 +107,18 @@ def verify(release, tag, commit, files, draft):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["publish-check", "publish-draft", "publish"])
-    mode = parser.parse_args().mode
+    parser.add_argument("mode", choices=["package", "publish-check", "publish-draft", "publish"])
+    parser.add_argument("--build-dir", type=Path, help="local package output only")
+    args = parser.parse_args()
+    mode = args.mode
     version = tomllib.loads((HERE / "pyproject.toml").read_text())["project"]["version"]
     require(re.fullmatch(r"\d+\.\d+\.\d+", version), "Expected a stable X.Y.Z version")
+    if mode == "package":
+        for asset in prepare_assets(version, args.build_dir):
+            print(asset)
+        return
+    if args.build_dir is not None:
+        parser.error("--build-dir is only valid with package")
     tag = "v" + version
     commit = run("git", "rev-parse", "HEAD")
     check_source(commit)

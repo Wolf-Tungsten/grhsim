@@ -1,36 +1,40 @@
 # Run a UVM testbench
 
-Experimental UVM support requires the source build, not the wheel. SVVM runs
-the SystemVerilog testbench and GRHSIM compiles the selected RTL instances.
-No external simulator is required.
+Use `grhsim --uvm` for experimental UVM support. GRHSIM compiles the selected
+RTL instances and invokes SVVM to run the SystemVerilog testbench. Both the
+wheel and the default source build include SVVM. No separate simulator or
+build option is required.
 
 ## Prepare the tools
 
-Start with the [source prerequisites](../README.md#12-build-from-source)
-on Linux with glibc. SVVM uses system context switching and a native DPI
-bridge for the x86-64 System V and AArch64 ELF ABIs. From the GRHSIM root:
-
-```sh
-make py_install
-```
-
-The default source build includes `build/wolvrix/bin/svvm`. It neither
-downloads nor requires UVM Core. For UVM testbenches, provide your own
-Accellera UVM source tree (tested with 2020.3.1).
-
-## Run the bundled example
-
-From the GRHSIM source root after setup:
+Follow the [installation guide](../README.md#1-install) and put `grhsim`
+on PATH. Keep Clang and GNU Make available to build the DUT and DPI bridge.
+Supply your own Accellera UVM source tree (tested with 2020.3.1). GRHSIM
+does not download UVM Core or require it for ordinary RTL simulation.
 
 ```sh
 export UVM_CORE=/path/to/uvm-core
-make uvm_example
+test -f "$UVM_CORE/src/uvm_pkg.sv"
+grhsim --uvm --help
 ```
 
-Alternatively, pass the path to Make directly and optionally override SVVM:
+The wheel targets x86-64 Linux with glibc. The native DPI bridge supports
+the x86-64 System V and AArch64 ELF calling conventions.
+
+## Run the bundled example
+
+With the wheel, start in a writable directory:
 
 ```sh
-make uvm_example SVVM_BIN=/path/to/bin/svvm UVM_CORE=/path/to/uvm-core
+examples="$(dirname "$(grhsim --skill-path)")/../../example"
+grhsim --uvm --top uvm_example --dut uvm_example.dut \
+  --Mdir build/uvm_example "$examples/Adder.sv" "$examples/uvm_example.sv" --run
+```
+
+From the source checkout, the equivalent command is:
+
+```sh
+make uvm_example
 ```
 
 `UVM_CORE` contains `src/uvm_pkg.sv`. The [testbench](../example/uvm_example.sv)
@@ -44,12 +48,13 @@ zero UVM errors and fatals. A mismatch raises a fatal report. The launcher is
 Replace the example top, DUT instance path and input files:
 
 ```sh
-bin/grhsim --uvm --top tb_top --dut tb_top.dut -F inputs.f --Mdir build/my_test
+grhsim --uvm --top tb_top --dut tb_top.dut -F inputs.f --Mdir build/my_test
 build/my_test/simv --seed 17 +UVM_TESTNAME=my_test
 ```
 
 To build and run in one step, append `--run -- +UVM_TESTNAME=my_test` to
-the `bin/grhsim` command instead of invoking `simv` separately.
+the `grhsim` command instead of invoking `simv` separately. Keep the installed
+runtime, build directory, input sources and UVM Core tree in place for reruns.
 
 Use the elaborated instance path, not the RTL module name. Repeat `--dut`
 for multiple independent instances. Paths inside `-F` lists are relative to

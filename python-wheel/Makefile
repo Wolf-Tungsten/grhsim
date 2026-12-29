@@ -1,6 +1,8 @@
 ROOT := $(abspath ..)
 BUILD := $(ROOT)/build/wheel
 WHEEL_DIR ?= $(BUILD)/dist
+WHEEL_PATTERN ?= grhsim-*.whl
+VERSION := $(shell sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)
 WHEEL_BASE ?= grhsim-test:ubuntu22.04-clang22.1.8
 WHEEL_BUILDER ?= grhsim-wheel-builder:jammy
 WHEEL_AUDITOR ?= grhsim-wheel-auditor:jammy
@@ -41,9 +43,12 @@ test-wheel-audit: wheel-auditor
 	$(AUDIT) "$(WHEEL_AUDITOR)" python3 -B test_audit.py
 
 test-wheel:
-	set -e; for wheel in "$(abspath $(WHEEL_DIR))"/grhsim-*.whl; do \
+	@if test -n "$(UVM_CORE)"; then test -s "$(UVM_CORE)/src/uvm_pkg.sv" || \
+		{ echo "Missing $(UVM_CORE)/src/uvm_pkg.sv" >&2; exit 1; }; fi
+	set -e; for wheel in "$(abspath $(WHEEL_DIR))"/$(WHEEL_PATTERN); do \
 		test -f "$$wheel" || { echo "No GRHSIM wheels in $(WHEEL_DIR)" >&2; exit 1; }; \
 		docker run --rm --network none -w /work \
+			$(if $(UVM_CORE),-v "$(abspath $(UVM_CORE)):/uvm-core:ro" -e UVM_CORE=/uvm-core) \
 			-v "$$wheel:/wheels/$${wheel##*/}:ro" \
 			-v "$(ROOT)/tests/uvm/dpi_header.c:/work/tests/uvm/dpi_header.c:ro" \
 			-v "$(ROOT)/Makefile:/work/Makefile:ro" -v "$(CURDIR)/test-wheel.sh:/test-wheel.sh:ro" \
@@ -51,9 +56,12 @@ test-wheel:
 	done
 
 release: wheel test-wheel-audit
-	$(MAKE) test-wheel WHEEL_DIR="$(BUILD)/dist"
+	$(MAKE) test-wheel WHEEL_DIR="$(BUILD)/dist" WHEEL_PATTERN="grhsim-$(VERSION)-*.whl"
 
-.PHONY: publish-check publish-draft publish test-publish
+.PHONY: package publish-check publish-draft publish test-publish
+package: release
+	python3 -I publish.py package --build-dir "$(BUILD)"
+
 publish-check publish-draft publish:
 	python3 -I publish.py $@
 

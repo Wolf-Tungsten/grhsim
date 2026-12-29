@@ -9,7 +9,9 @@ import shlex
 import subprocess
 import tempfile
 
-ROOT = Path(__file__).resolve().parents[1]
+HERE = Path(__file__).resolve().parent
+ROOT = HERE if __package__ else HERE.parent
+SVVM = ROOT / ("bin/svvm" if __package__ else "build/wolvrix/bin/svvm")
 IDENT = r"[A-Za-z_][A-Za-z0-9_$]*"
 
 
@@ -178,7 +180,7 @@ def build(argv, read_inputs, emit_model):
     parser.add_argument("--Mdir", type=Path, default=Path("obj_dir"))
     parser.add_argument("--uvm-core", type=Path, default=os.getenv("UVM_CORE") or None,
                         help="UVM Core directory containing src/uvm_pkg.sv (default: UVM_CORE)")
-    parser.add_argument("--svvm", type=Path, default=os.getenv("SVVM_BIN", ROOT / "build/wolvrix/bin/svvm"))
+    parser.add_argument("--svvm", type=Path, default=os.getenv("SVVM_BIN", SVVM))
     parser.add_argument("--sv-lib", type=Path, action="append", default=[])
     parser.add_argument("--backdoor-path", action="append", default=[],
                         help="expose an integral DUT register up to 64 bits to UVM HDL (repeatable)")
@@ -200,7 +202,7 @@ def build(argv, read_inputs, emit_model):
             parser.error(f"expected a DUT path below {args.top}: {path}")
     svvm = args.svvm.resolve()
     if not svvm.is_file() or not os.access(svvm, os.X_OK):
-        parser.error(f"missing {svvm}, run make py_install or set SVVM_BIN")
+        parser.error(f"missing {svvm}, reinstall GRHSIM or set SVVM_BIN")
     sources, flags = [], []
     read_inputs(inputs, Path.cwd(), sources, flags, [])
     if not sources or any(s["language"] != "sv" for s in sources):

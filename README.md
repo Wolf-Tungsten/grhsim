@@ -2,19 +2,18 @@
 
 GRHSIM uses [Wolvrix](https://github.com/Wolf-Tungsten/wolvrix) to turn
 mixed FIRRTL, SystemVerilog and Verilog designs into C++20 models. Two-state
-simulation is the default. The source build also supports experimental
-[four-state simulation](docs/four-state.md).
+simulation remains the default.
 
-**v0.6.1 highlights:** [FST waveforms](docs/waveform.md#read-the-instance-tree)
-now show module instances, generate scopes and port directions. Bundle fields
-use dots instead of `__DOT__`. The generator emits more compact trace tables
-and supports precompiled headers for debug code. Regenerate and rebuild
-models with Clang, then update saved viewer paths.
+**What's new in v0.7.0**
 
-On XiangShan Kunminghu V3, we verified [LightSSS replay](docs/xiangshan.md#lightsss-replay)
-at 1T and 16T, including full-signal decoding of long replays. A 10,000-cycle
-microbench trace shrank from 40.4 MB to 34.1 MB with the same value changes.
-See [performance](#4-performance) for CoreMark results.
+- Run an experimental [UVM testbench](docs/uvm.md) with `grhsim --uvm`.
+  GRHSIM compiles the selected DUT instances and runs the testbench with
+  the bundled SVVM runtime. Point `UVM_CORE` at your own UVM source tree.
+- Generate experimental [four-state RTL models](docs/four-state.md) with
+  `grhsim --logic-domain 4state` to track X and Z. This is separate from
+  the two-state DUT interface used by `--uvm`.
+- Build [DPI libraries](docs/uvm.md#build-a-dpi-library) with the included
+  `svdpi.h` and `grhsim --cflags`, without another simulator's headers.
 
 [1. Install](#1-install) · [2. Quick start](#2-quick-start) · [3. User Guide](#3-user-guide) · [4. Performance](#4-performance)
 
@@ -33,10 +32,10 @@ Choose one installation method.
 Download a wheel from [GitHub Releases](https://github.com/Wolf-Tungsten/grhsim/releases/latest).
 The wheel targets CPython 3.10 on x86-64 Linux with glibc 2.35 or newer.
 We test on Ubuntu 22.04 with Clang 22.1.8, GNU Make and `zlib1g-dev`.
-To install v0.6.1 directly, run:
+To install the downloaded v0.7.0 wheel, run:
 
 ```sh
-python3 -m pip install https://github.com/Wolf-Tungsten/grhsim/releases/download/v0.6.1/grhsim-0.6.1-cp310-cp310-manylinux_2_35_x86_64.whl
+python3 -m pip install ./grhsim-0.7.0-cp310-cp310-manylinux_2_35_x86_64.whl
 grhsim --version
 grhsim-coverage --help
 ```
@@ -62,7 +61,7 @@ See the [wheel build and release guide](python-wheel/README.md) for maintainer i
 ### 1.2 Build from source
 
 The standalone example needs a C++20 compiler, CMake 3.26 or newer,
-Python 3.9 or newer and the development libraries below. We tested
+Python 3.10 or newer and the development libraries below. We tested
 x86-64 Ubuntu 24.04 LTS with Clang 22.1.2, CMake 3.28.3 and Python 3.12.3.
 XiangShan has [additional dependencies](docs/xiangshan.md).
 
@@ -109,8 +108,8 @@ grhsim --version
 grhsim --help
 ```
 
-The launcher selects its own Python environment. Keep `bin/`, `build/`, `skills/`, `docs/`
-and `wolvrix/` together. For new shells, repeat the exports or put them
+The launcher selects its own Python environment. Keep the checkout intact,
+including `build/`. For new shells, repeat the exports or put them
 in your shell profile with the absolute checkout path in `GRHSIM_HOME`.
 After updating the checkout, rerun `./install.sh` to rebuild its dependencies.
 
@@ -263,7 +262,7 @@ grhsim-coverage --help
 | Guide | What you'll find |
 | --- | --- |
 | [Build a model](docs/model.md) | File lists, [clocked assertions](docs/model.md#clocked-systemverilog-assertions), simulation threads, C++ testbench, snapshots |
-| [Run a UVM testbench](docs/uvm.md) | Source setup, adder example, DUT selection and DPI |
+| [Run a UVM testbench](docs/uvm.md) | Wheel and source setup, adder example, DUT selection and DPI |
 | [Four-state simulation](docs/four-state.md) | X/Z port encoding, guarded evaluation and [SVVM initialization](docs/four-state.md#initialize-four-state-storage-with-svvm) |
 | [Backdoor state access](docs/backdoor.md) | Find registers, read and write state, sample multiple signals, handle wide arrays |
 | [Record waveforms](docs/waveform.md) | FST levels, signal filters, capture windows |

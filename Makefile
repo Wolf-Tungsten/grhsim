@@ -174,7 +174,7 @@ svvm-model:
 	$(CXX) -std=c++20 -fPIC -shared -I"$(EXAMPLE_DIR)" -Iwolvrix/include tests/uvm/model.cpp \
 		"$(EXAMPLE_DIR)/libgrhsim_Accumulator.a" -o "$(EXAMPLE_DIR)/accumulator.so"
 
-# The source CLI invokes these after elaborating an explicit SVVM partition.
+# The CLI invokes these after elaborating an explicit SVVM partition.
 .PHONY: svvm-partition-model svvm-partition-dpi
 svvm-partition-model:
 	$(MAKE) -C "$(MODEL_DIR)" CPPFLAGS=-fPIC

@@ -17,14 +17,14 @@
           wolvrix = pkgs.fetchFromGitHub {
             owner = "Wolf-Tungsten";
             repo = "wolvrix";
-            rev = "fa5a39fef1288f55cde3279b2b831bc3678e85de";
-            hash = "sha256-b7U5laopyeaN8h2455HZtcYx9qYRpxQaUwjgjPND/9I=";
+            rev = "df41e42bb761197678c85c97ceb4956e7267019e";
+            hash = "sha256-iC6oorJiSKVYRX5MmPJ61/s0AcqAQaje7u9OErRtQmE=";
           };
           slang = pkgs.fetchFromGitHub {
-            owner = "MikePopoloski";
+            owner = "Wolf-Tungsten";
             repo = "slang";
-            rev = "976f2b2f77b381b3d39f11c74367160238526e6d";
-            hash = "sha256-cr3zRbx8oEPTWUHJ2/w4LHrTNlP11u2M5O6MWa/wBsY=";
+            rev = "ffc99b4ada9698d8622265fa167cc7b2b8e213e8";
+            hash = "sha256-CFjttrOS/IsPCYUgwjF6nec/XH0fm+7jtWfGhMGvBf8=";
           };
           libfst = pkgs.fetchFromGitHub {
             owner = "gtkwave";
@@ -97,6 +97,7 @@
             pythonImportsCheck = [ "grhsim.wolvrix" ];
             postInstallCheck = ''
               "$out/bin/grhsim" --version
+              "$out/bin/grhsim" --uvm --help > /dev/null
               "$out/bin/grhsim-coverage" --help > /dev/null
               test -f "$("$out/bin/grhsim" --skill-path)"
               make -C .. example example-debug \

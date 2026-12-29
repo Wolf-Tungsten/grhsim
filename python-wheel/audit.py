@@ -18,7 +18,7 @@ from packaging.utils import parse_wheel_filename
 def inspect_elf(data):
     elf = ELFFile(BytesIO(data))
     if elf["e_machine"] != "EM_X86_64" or elf["e_type"] != "ET_DYN":
-        raise ValueError("expected an x86-64 shared object")
+        raise ValueError("expected an x86-64 shared object or PIE")
     dynamic = elf.get_section_by_name(".dynamic")
     if dynamic is None:
         raise ValueError("missing ELF dynamic section")
@@ -51,7 +51,7 @@ def inspect_wheel(path):
         if declared != tags:
             raise ValueError("filename and WHEEL tags differ")
         libraries = {p: inspect_elf(archive.read(p)) for p in archive.namelist()
-                     if re.search(r"\.so(?:\.\d+)*$", p)}
+                     if p == "grhsim/bin/svvm" or re.search(r"\.so(?:\.\d+)*$", p)}
     result = subprocess.run(["auditwheel", "show", "--json", str(path)],
                             check=True, stdout=subprocess.PIPE)
     return {"wheel": path.name, "sha256": sha256(path.read_bytes()).hexdigest(),
@@ -72,13 +72,18 @@ def violations(report):
         if not claimed or not match or not int(match[1]) <= int(claimed[1]) <= 35:
             yield f"unsupported or inaccurate wheel tag: {tag}"
     libs = report["libraries"]
+    if "grhsim/bin/svvm" not in libs:
+        yield "missing SVVM executable"
     for name in ("_wolvrix.so", "libwolvrix-lib.so"):
         if f"grhsim/wolvrix/{name}" not in libs:
             yield f"missing {name}"
     for name, info in libs.items():
         if any(dep.startswith("libstdc++.so") or "/" in dep for dep in info["needed"]):
             yield f"{name}: dynamic libstdc++ or path in DT_NEEDED"
-        if info["search_paths"] != ["$ORIGIN"]:
+        if name == "grhsim/bin/svvm":
+            if info["search_paths"]:
+                yield f"{name}: unexpected runtime search path"
+        elif info["search_paths"] != ["$ORIGIN"]:
             yield f"{name}: expected only $ORIGIN in runtime search path"
 
 

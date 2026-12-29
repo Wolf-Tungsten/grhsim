@@ -1,6 +1,6 @@
 ---
 name: grhsim
-description: Generate and run GRHSIM C++ models from FIRRTL, SystemVerilog or Verilog, integrate C++ testbenches, read and write state with backdoor access, debug FST waveforms, review uncovered RTL lines and branches with grhsim-coverage, or run XiangShan CoreMark with DiffTest.
+description: Generate and run GRHSIM C++ models from FIRRTL, SystemVerilog or Verilog, integrate C++ or UVM testbenches, track X/Z, read and write state with backdoor access, debug FST waveforms, review coverage, or run XiangShan CoreMark with DiffTest.
 ---
 
 # Use GRHSIM
@@ -23,6 +23,15 @@ description: Generate and run GRHSIM C++ models from FIRRTL, SystemVerilog or Ve
 skill=$(grhsim --skill-path)
 cp -R "$(dirname "$skill")/../../example" .
 ```
+
+## Choose the simulation mode
+
+- For a [UVM testbench](../../docs/uvm.md), check `UVM_CORE/src/uvm_pkg.sv`
+  and use `grhsim --uvm --top tb --dut tb.dut -F inputs.f --run`. Replace
+  the example names with the testbench top and elaborated DUT instance path.
+  The DUT boundary is two-state. Check UVM errors and fatals.
+- For [four-state RTL](../../docs/four-state.md), pass `--logic-domain 4state`
+  and drive both value and `__bval` fields. Otherwise use the default two-state model.
 
 ## Build and run
 

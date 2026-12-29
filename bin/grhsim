@@ -578,9 +578,11 @@ def main():
         use_release_python()
     if "--uvm" in sys.argv[1:]:
         if __package__:
-            raise ValueError("--uvm currently requires the GRHSIM source checkout")
-        import runpy
-        runpy.run_path(str(HERE / "grhsim_uvm.py"))["build"](sys.argv[1:], read_inputs, emit_model)
+            from .grhsim_uvm import build
+        else:
+            import runpy
+            build = runpy.run_path(str(HERE / "grhsim_uvm.py"))["build"]
+        build(sys.argv[1:], read_inputs, emit_model)
         return
     emit_model(*parse_args())
 

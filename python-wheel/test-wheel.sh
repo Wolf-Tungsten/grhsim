@@ -39,10 +39,31 @@ test -s "$skill"
 grep -Fx 'name: grhsim' "$skill"
 grhsim --help | grep -F "$skill"
 root="$(dirname "$skill")/../.."
-for guide in README.md docs/{model,backdoor,coverage,waveform,xiangshan}.md; do
+for guide in README.md docs/{model,backdoor,coverage,waveform,xiangshan,uvm,four-state}.md wolvrix/docs/svvm-partition.md; do
     test -s "$root/$guide"
 done
 cp -R "$root/example" .
+
+grhsim --uvm --help | grep -F -- '--dut'
+test -x "$root/bin/svvm"
+test -s "$root/wolvrix/include/svvm/model.hpp"
+test -s "$root/tests/uvm/regex.cpp"
+grhsim --logic-domain 4state --top-module Adder --Mdir build/four example/Adder.sv
+grep -F 'sum__bval' build/four/grhsim_Adder.hpp
+if [[ -n ${UVM_CORE:-} ]]; then
+    grhsim --uvm --top uvm_example --dut uvm_example.dut --Mdir build/uvm_example \
+        "$root/example/Adder.sv" "$root/example/uvm_example.sv" --run 2>&1 | tee uvm.log
+    grep -F '2 + 3 = 5' uvm.log
+    grep -F '250 + 10 = 4' uvm.log
+    grep -E '^UVM_ERROR *: *0$' uvm.log
+    grep -E '^UVM_FATAL *: *0$' uvm.log
+else
+    if grhsim --uvm --top uvm_example --dut uvm_example.dut example/*.sv 2>uvm.log; then
+        echo "Expected missing UVM Core to fail" >&2
+        exit 1
+    fi
+    grep -F 'set UVM_CORE' uvm.log
+fi
 
 make test-dpi-header example example-debug GRHSIM_BIN=grhsim GRHSIM_COVERAGE_BIN=grhsim-coverage
 test -s build/debug/accumulator.fst

@@ -7,6 +7,12 @@ Git and GNU Make.
 make -C python-wheel release
 ```
 
+For a release candidate, also run the bundled UVM adder against your own
+UVM Core tree: `make -C python-wheel release UVM_CORE=/path/to/uvm-core`.
+The offline test mounts the tree read-only. Neither the build nor the wheel
+downloads or bundles UVM Core. SVVM, the DPI header and the model adapter
+files are always included.
+
 The default base image is `grhsim-test:ubuntu22.04-clang22.1.8`. Set
 `WHEEL_BASE` to use a compatible local image. It needs CPython 3.10,
 pip, GNU Make, Clang 22.1.8, libstdc++ 11 headers and `zlib1g-dev` on x86-64.
@@ -21,6 +27,12 @@ The output under `build/wheel/dist/` targets CPython 3.10 on x86-64 Linux
 with glibc 2.35 or newer. The release command builds and verifies local
 artifacts without uploading them.
 
+To stage all three files locally, use `make -C python-wheel package`
+with Python 3.11+ and optionally `UVM_CORE=/path/to/uvm-core`. It runs the
+release checks and writes the wheel, `wheel-audit.json` and `SHA256SUMS`
+under `build/wheel/publish/vX.Y.Z/`. It does not call GitHub CLI, create a
+tag or upload a draft.
+
 ## Individual steps
 
 Run these targets from `python-wheel/`.
@@ -30,12 +42,15 @@ Run these targets from `python-wheel/`.
   for `manylinux_2_35_x86_64` and checks the resulting wheel before copying
   it into the release directory. The CLI uses the event partitioner.
 - `make wheel-audit` checks existing release wheels offline. It validates
-  filename and metadata tags, the glibc and CPU baseline, Wolvrix libraries,
+  filename and metadata tags, the glibc and CPU baseline, SVVM, Wolvrix libraries,
   dynamic dependencies and runtime search paths. It rejects bundled zlib
   headers and libraries. The JSON reports in
   `build/wheel/audit/` include the wheel SHA-256 and the auditwheel results.
 - `make test-wheel` installs each wheel in a fresh offline base container
-  and checks the installed skill, accumulator totals, FST waveform and coverage reports.
+  and checks the installed skill, four-state model generation, DPI header,
+  accumulator totals, FST waveform and coverage reports. Without `UVM_CORE`
+  it checks the missing-library diagnostic instead of running the UVM adder.
+  The combined `release` target tests only the configured version.
 - `make test-wheel-audit` runs the release policy tests.
 
 For standalone audits and installation tests, set `WHEEL_DIR` to select
