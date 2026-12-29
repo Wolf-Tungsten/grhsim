@@ -119,6 +119,28 @@ class Topology(unittest.TestCase):
             self.assertEqual([args for args in passes().values() if args], [["-gen-flatten-profile=0"]])
             self.assertEqual(session.read_sources.call_args.kwargs["generation_args"], [])
 
+    def test_firrtl_model_and_observer_are_independent(self):
+        request = {"sources": [{"language": "firrtl", "path": "dut.fir"}],
+                   "firrtl_options": {"lower_threads": 4}}
+        for options, compact, leaves in [
+                ({}, True, True),
+                ({"sim_threads": "1x1"}, True, True),
+                ({"sim_threads": "1x8"}, True, False),
+                ({"generation": {"bindings": "bindings"}}, True, False),
+                ({"reconstruct": "bindings", "generation": {"nets": "*"}}, False, False),
+                ({"logic_domain": "4state"}, False, False)]:
+            with self.subTest(options=options), redirect_stdout(io.StringIO()):
+                session = Mock()
+                session.history.return_value = [{"success": True, "changed": False}]
+                cli["generate"](session, "dut", request, "out", **options)
+                inputs = session.read_sources.call_args.kwargs["firrtl_options"]
+                self.assertEqual(inputs.get("node_annotations", True), not compact)
+                self.assertEqual(inputs["lower_threads"], 4)
+                self.assertNotIn("node_annotations", request["firrtl_options"])
+                calls = session.run_pass.call_args_list
+                self.assertEqual(any("-compact-sparse" in call.kwargs["args"] for call in calls), compact)
+                self.assertEqual(any("-simplify-leaves" in call.kwargs["args"] for call in calls), leaves)
+
     def test_four_state_mapping_options(self):
         for flags, generation, packed in [
                 ([], {}, True), (["--no-packed-logic"], {}, False),
