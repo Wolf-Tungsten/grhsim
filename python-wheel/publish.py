@@ -73,6 +73,12 @@ def prepare_assets(version, build=None):
 def notes(tag, wheel, wolvrix):
     return f"""High-performance RTL simulation for large designs with mixed FIRRTL and SystemVerilog inputs.
 
+### Faster builds and lower peak memory
+
+- Two-state FIRRTL generation skips unused annotations and compacts sparse graphs. Single-thread models with private state also simplify combinational leaf modules before flattening.
+- The default model target limits compiler jobs to the available CPU count under bare `make -j`. Explicit job counts and parent jobservers take precedence.
+- Avoid a Clang 19 crash when compiling wide XOR expressions.
+
 ### Simulation modes
 
 - [UVM testbenches](https://github.com/{REPO}/blob/{tag}/docs/uvm.md) (experimental): set `UVM_CORE` to your own UVM source tree. Use `grhsim --uvm --trace-fst --coverage` to capture DUT waveforms, RTL coverage and testbench bin counts. Use `$dumpvars` for a VCD of DUT ports.

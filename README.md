@@ -4,15 +4,12 @@ GRHSIM uses [Wolvrix](https://github.com/Wolf-Tungsten/wolvrix) to turn
 mixed FIRRTL, SystemVerilog and Verilog designs into C++20 models. Two-state
 simulation remains the default.
 
-**What's new in v0.7.1**
+**What's new in v0.7.2**
 
-- Capture [UVM waveforms and coverage](docs/uvm.md#waveforms-and-coverage)
-  with `grhsim --uvm --trace-fst --coverage`. Testbench `$dumpvars` can
-  also write selected DUT ports to VCD.
-- Resolve FIRRTL choice parameters per instance, including `paraminstchoice`,
-  without an intermediate SystemVerilog conversion.
-- Fix incorrect comparisons and mux selections when byte vectorization
-  discarded high predicate bits ([#6](https://github.com/Wolf-Tungsten/grhsim/issues/6)).
+- Reduce generation time and peak memory for large two-state FIRRTL models.
+- Limit compiler jobs when building the default model target with bare
+  `make -j`. Explicit job counts and parent jobservers still take precedence.
+- Avoid a Clang 19 crash when compiling wide XOR expressions.
 
 [1. Install](#1-install) · [2. Quick start](#2-quick-start) · [3. User Guide](#3-user-guide) · [4. Performance](#4-performance)
 
@@ -31,10 +28,10 @@ Choose one installation method.
 Download a wheel from [GitHub Releases](https://github.com/Wolf-Tungsten/grhsim/releases/latest).
 The wheel targets CPython 3.10 on x86-64 Linux with glibc 2.35 or newer.
 We test on Ubuntu 22.04 with Clang 22.1.8, GNU Make and `zlib1g-dev`.
-To install the downloaded v0.7.1 wheel, run:
+To install the downloaded v0.7.2 wheel, run:
 
 ```sh
-python3 -m pip install ./grhsim-0.7.1-cp310-cp310-manylinux_2_35_x86_64.whl
+python3 -m pip install ./grhsim-0.7.2-cp310-cp310-manylinux_2_35_x86_64.whl
 grhsim --version
 grhsim-coverage --help
 ```
@@ -202,6 +199,12 @@ make -C build/example
 Passing both files together lets GRHSIM resolve the external `Adder`.
 `--Mdir` selects the directory for the generated header, sources and
 Makefile. The second command builds `libgrhsim_Accumulator.a`.
+
+For large models, use `make -C build/example -j8` to set a compiler job
+limit. The default model target treats a bare `-j` without a jobserver
+as `-j$(nproc)` (four jobs if `nproc` is unavailable). An explicit job
+count or parent jobserver takes precedence. Simulation threads are
+independent of compiler parallelism.
 
 Use the source module name for `--top-module` even when the SystemVerilog
 top has parameters or instantiates a FIRRTL module. For example, a top
