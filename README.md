@@ -4,16 +4,15 @@ GRHSIM uses [Wolvrix](https://github.com/Wolf-Tungsten/wolvrix) to turn
 mixed FIRRTL, SystemVerilog and Verilog designs into C++20 models. Two-state
 simulation remains the default.
 
-**What's new in v0.7.0**
+**What's new in v0.7.1**
 
-- Run an experimental [UVM testbench](docs/uvm.md) with `grhsim --uvm`.
-  GRHSIM compiles the selected DUT instances and runs the testbench with
-  the bundled SVVM runtime. Point `UVM_CORE` at your own UVM source tree.
-- Generate experimental [four-state RTL models](docs/four-state.md) with
-  `grhsim --logic-domain 4state` to track X and Z. This is separate from
-  the two-state DUT interface used by `--uvm`.
-- Build [DPI libraries](docs/uvm.md#build-a-dpi-library) with the included
-  `svdpi.h` and `grhsim --cflags`, without another simulator's headers.
+- Capture [UVM waveforms and coverage](docs/uvm.md#waveforms-and-coverage)
+  with `grhsim --uvm --trace-fst --coverage`. Testbench `$dumpvars` can
+  also write selected DUT ports to VCD.
+- Resolve FIRRTL choice parameters per instance, including `paraminstchoice`,
+  without an intermediate SystemVerilog conversion.
+- Fix incorrect comparisons and mux selections when byte vectorization
+  discarded high predicate bits ([#6](https://github.com/Wolf-Tungsten/grhsim/issues/6)).
 
 [1. Install](#1-install) · [2. Quick start](#2-quick-start) · [3. User Guide](#3-user-guide) · [4. Performance](#4-performance)
 
@@ -32,10 +31,10 @@ Choose one installation method.
 Download a wheel from [GitHub Releases](https://github.com/Wolf-Tungsten/grhsim/releases/latest).
 The wheel targets CPython 3.10 on x86-64 Linux with glibc 2.35 or newer.
 We test on Ubuntu 22.04 with Clang 22.1.8, GNU Make and `zlib1g-dev`.
-To install the downloaded v0.7.0 wheel, run:
+To install the downloaded v0.7.1 wheel, run:
 
 ```sh
-python3 -m pip install ./grhsim-0.7.0-cp310-cp310-manylinux_2_35_x86_64.whl
+python3 -m pip install ./grhsim-0.7.1-cp310-cp310-manylinux_2_35_x86_64.whl
 grhsim --version
 grhsim-coverage --help
 ```

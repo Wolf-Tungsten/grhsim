@@ -75,7 +75,8 @@ def notes(tag, wheel, wolvrix):
 
 ### Simulation modes
 
-- [UVM testbenches](https://github.com/{REPO}/blob/{tag}/docs/uvm.md) (experimental): run `grhsim --uvm` with the bundled SVVM runtime and DPI header. Set `UVM_CORE` to your own UVM source tree.
+- [UVM testbenches](https://github.com/{REPO}/blob/{tag}/docs/uvm.md) (experimental): set `UVM_CORE` to your own UVM source tree. Use `grhsim --uvm --trace-fst --coverage` to capture DUT waveforms, RTL coverage and testbench bin counts. Use `$dumpvars` for a VCD of DUT ports.
+- FIRRTL: resolve choice parameters and `paraminstchoice` per instance without converting to SystemVerilog.
 - [Four-state RTL](https://github.com/{REPO}/blob/{tag}/docs/four-state.md) (experimental): use `--logic-domain 4state` for X/Z tracking. Ordinary RTL and the UVM DUT interface remain two-state by default.
 
 ### Install on x86-64 Linux

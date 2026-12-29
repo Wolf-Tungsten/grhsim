@@ -51,12 +51,16 @@ test -s "$root/tests/uvm/regex.cpp"
 grhsim --logic-domain 4state --top-module Adder --Mdir build/four example/Adder.sv
 grep -F 'sum__bval' build/four/grhsim_Adder.hpp
 if [[ -n ${UVM_CORE:-} ]]; then
-    grhsim --uvm --top uvm_example --dut uvm_example.dut --Mdir build/uvm_example \
+    grhsim --uvm --top uvm_example --dut uvm_example.dut --Mdir build/uvm_example --trace-fst --coverage \
         "$root/example/Adder.sv" "$root/example/uvm_example.sv" --run 2>&1 | tee uvm.log
     grep -F '2 + 3 = 5' uvm.log
     grep -F '250 + 10 = 4' uvm.log
     grep -E '^UVM_ERROR *: *0$' uvm.log
     grep -E '^UVM_FATAL *: *0$' uvm.log
+    test -s build/uvm_example/wave.fst
+    test -s build/uvm_example/functional-coverage.json
+    grhsim-coverage --json build/uvm_example/coverage.json build/uvm_example/coverage.dat
+    python3 -c 'import json; assert json.load(open("build/uvm_example/coverage.json"))["summary"]["lines"]["covered"] == 1'
 else
     if grhsim --uvm --top uvm_example --dut uvm_example.dut example/*.sv 2>uvm.log; then
         echo "Expected missing UVM Core to fail" >&2
