@@ -127,6 +127,11 @@ class Topology(unittest.TestCase):
                 ({"sim_threads": "1x1"}, True, True),
                 ({"sim_threads": "1x8"}, True, False),
                 ({"generation": {"bindings": "bindings"}}, True, False),
+                ({"generation": {"waveform": "1"}}, True, False),
+                ({"generation": {"snapshot": "1"}}, True, False),
+                ({"generation": {"coverage": "branch"}}, True, True),
+                ({"generation": {"nets": "*"}}, True, True),
+                ({"backdoor": True}, True, False),
                 ({"reconstruct": "bindings", "generation": {"nets": "*"}}, False, False),
                 ({"logic_domain": "4state"}, False, False)]:
             with self.subTest(options=options), redirect_stdout(io.StringIO()):
@@ -135,6 +140,8 @@ class Topology(unittest.TestCase):
                 cli["generate"](session, "dut", request, "out", **options)
                 inputs = session.read_sources.call_args.kwargs["firrtl_options"]
                 self.assertEqual(inputs.get("node_annotations", True), not compact)
+                self.assertEqual("-gen-ingest-prune-nodes=1" in session.read_sources.call_args.kwargs["generation_args"],
+                                 compact and not options.get("generation") and not options.get("backdoor"))
                 self.assertEqual(inputs["lower_threads"], 4)
                 self.assertNotIn("node_annotations", request["firrtl_options"])
                 calls = session.run_pass.call_args_list

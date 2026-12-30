@@ -47,8 +47,9 @@ Run these targets from `python-wheel/`.
   headers and libraries. The JSON reports in
   `build/wheel/audit/` include the wheel SHA-256 and the auditwheel results.
 - `make test-wheel` installs each wheel in a fresh offline base container
-  and checks the installed skill, four-state model generation, DPI header,
-  accumulator totals, FST waveform and coverage reports. Without `UVM_CORE`
+  and checks the installed skill, four-state model generation, inline SV,
+  runtime plusargs, the DPI header, accumulator totals, FST waveform and
+  coverage reports. Without `UVM_CORE`
   it checks the missing-library diagnostic instead of running the UVM adder.
   The combined `release` target tests only the configured version.
 - `make test-wheel-audit` runs the release policy tests.

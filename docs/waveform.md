@@ -48,8 +48,10 @@ For build systems that need individual paths, `grhsim --fst-include`
 prints the header directory and `grhsim --fst-library` prints the libfst
 archive path. Run each query separately.
 
-For large models, pass `GRHSIM_MODEL_PCH=1` to the generated Makefile
-when using Clang. Split debug sources share a separate precompiled header
+With `clang++`, the generated Makefile enables precompiled headers by default
+for models with at least 32 function translation units. Pass `GRHSIM_MODEL_PCH=0`
+to disable them or `GRHSIM_MODEL_PCH=1` to enable them for smaller models.
+Split debug sources share a separate precompiled header
 with their own compiler flags. Run `make -C obj clean` before changing
 compiler versions or flags.
 

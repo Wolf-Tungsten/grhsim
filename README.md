@@ -4,12 +4,14 @@ GRHSIM uses [Wolvrix](https://github.com/Wolf-Tungsten/wolvrix) to turn
 mixed FIRRTL, SystemVerilog and Verilog designs into C++20 models. Two-state
 simulation remains the default.
 
-**What's new in v0.7.2**
+**What's new in v0.7.3**
 
-- Reduce generation time and peak memory for large two-state FIRRTL models.
-- Limit compiler jobs when building the default model target with bare
-  `make -j`. Explicit job counts and parent jobservers still take precedence.
-- Avoid a Clang 19 crash when compiling wide XOR expressions.
+- Pass [runtime plusargs](docs/model.md#runtime-plusargs) to `--cc` models
+  using `$test$plusargs` and `$value$plusargs` without regenerating the model.
+- Read more [inline SystemVerilog](docs/model.md#firrtl-with-inline-sv)
+  directly from FIRRTL, including guarded files and simple automatic functions.
+- Reduce FIRRTL generation memory and compile large models faster with
+  automatic Clang precompiled headers and cost-based source grouping.
 
 [1. Install](#1-install) · [2. Quick start](#2-quick-start) · [3. User Guide](#3-user-guide) · [4. Performance](#4-performance)
 
@@ -28,10 +30,10 @@ Choose one installation method.
 Download a wheel from [GitHub Releases](https://github.com/Wolf-Tungsten/grhsim/releases/latest).
 The wheel targets CPython 3.10 on x86-64 Linux with glibc 2.35 or newer.
 We test on Ubuntu 22.04 with Clang 22.1.8, GNU Make and `zlib1g-dev`.
-To install the downloaded v0.7.2 wheel, run:
+To install the downloaded v0.7.3 wheel, run:
 
 ```sh
-python3 -m pip install ./grhsim-0.7.2-cp310-cp310-manylinux_2_35_x86_64.whl
+python3 -m pip install ./grhsim-0.7.3-cp310-cp310-manylinux_2_35_x86_64.whl
 grhsim --version
 grhsim-coverage --help
 ```
@@ -218,6 +220,8 @@ The [C++ testbench](example/tb.cpp) includes `grhsim_Accumulator.hpp`,
 constructs a `GrhSIM_Accumulator` and calls `dut.init()` once. Each tick
 sets the inputs and evaluates both clock levels. The rising edge updates
 the register, so the testbench reads `dut.total` after the second evaluation.
+For DUTs using `$test$plusargs` or `$value$plusargs`, supply
+[runtime plusargs](docs/model.md#runtime-plusargs) when constructing the model.
 
 ```cpp
 dut.reset = reset;

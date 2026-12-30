@@ -50,6 +50,8 @@ test-wheel:
 		docker run --rm --network none -w /work \
 			$(if $(UVM_CORE),-v "$(abspath $(UVM_CORE)):/uvm-core:ro" -e UVM_CORE=/uvm-core) \
 			-v "$$wheel:/wheels/$${wheel##*/}:ro" \
+			-v "$(ROOT)/tests/inline:/work/tests/inline:ro" \
+			-v "$(ROOT)/tests/plusargs:/work/tests/plusargs:ro" \
 			-v "$(ROOT)/tests/uvm/dpi_header.c:/work/tests/uvm/dpi_header.c:ro" \
 			-v "$(ROOT)/Makefile:/work/Makefile:ro" -v "$(CURDIR)/test-wheel.sh:/test-wheel.sh:ro" \
 			"$(WHEEL_BASE)" bash /test-wheel.sh "/wheels/$${wheel##*/}"; \

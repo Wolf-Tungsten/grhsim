@@ -32,6 +32,61 @@ accumulator, set `dut.data` and `dut.reset`, drive `dut.clock` low and call
 `dut.eval()`. Drive the clock high, call `dut.eval()` again and read
 `dut.total`.
 
+## FIRRTL with inline SV
+
+`--cc` reads inline SV directly from FIRRTL. For a leaf whose registers
+already reset from one input, `circt.FullResetAnnotation` with
+`resetType: "async"` constrains that input to an asynchronous reset.
+GRHSIM does not synthesize missing resets. Same-name inline files with
+conditional guards must yield identical tokens under the selected defines.
+Straight-line automatic integral functions can use local blocking assignments,
+`$signed`, `$unsigned` and a final return value. Run `make test-inline` for
+the mixed-language regression.
+
+## Runtime plusargs
+
+For `--cc`, pass simulation arguments to the generated C++ model, **not**
+to the generator. This works for SystemVerilog modules and inline Verilog
+black boxes in FIRRTL. For example:
+
+```cpp
+GrhSIM_top::RuntimeOptions options;
+options.plusargs.assign(argv + 1, argv + argc);
+GrhSIM_top dut(options);
+dut.init();
+```
+
+Alternatively set `options.plusargs = {"+verbose", "+limit=120"};`.
+The constructor copies the arguments. Each `init()` uses the same copy;
+simultaneous instances can use different arguments. The default constructor
+supplies none. No environment variables, global argument list, or SVVM
+process are needed.
+
+```systemverilog
+logic [31:0] limit;
+initial if (!$value$plusargs("limit=%d", limit)) limit = 19;
+wire verbose = $test$plusargs("verbose");
+```
+
+Matching is case-sensitive and uses the first argument starting with `+`
+and the requested prefix. For example, `+verbose_extra` matches `verbose`.
+On a miss both functions return 0 and the destination is unchanged. On a
+match they return 1. In the example, `./sim +limit=120` sets `limit` to 120;
+`./sim` sets it to 19.
+
+Use constant strings or parameters, one trailing conversion, and a whole
+module variable for the destination. Integer formats are `%b`, `%o`, `%d`,
+`%h` and `%x`; values are truncated to the destination width. Use `%s` for
+strings or packed bytes and `%e`, `%f` or `%g` for real values in two-state
+models. Use numeric digits, not X/Z, in runtime numbers. Malformed numeric
+payloads yield zero, not a missing argument.
+
+The compiled frontend handles direct initial reads, literal defaults,
+simple plusarg-guarded initial assignments and ordinary combinational
+and clocked reads. It does not interpret arbitrary time-zero programs,
+nested initial plusarg conditions or dynamic formats. Run `make test-plusargs`
+to exercise both frontends.
+
 ## Clocked SystemVerilog assertions
 
 GRHSIM checks single-cycle, module-level `assert property` statements on

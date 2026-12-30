@@ -112,6 +112,30 @@ test-top-module:
 		-o "$(TOP_TEST_DIR)/sim"
 	"$(TOP_TEST_DIR)/sim"
 
+INLINE_DIR ?= build/inline
+.PHONY: test-inline
+test-inline:
+	$(GRHSIM_BIN) --cc --top-module Inline --Mdir "$(INLINE_DIR)" tests/inline/Inline.fir
+	$(MAKE) -C "$(INLINE_DIR)"
+	$(CXX) -std=c++20 -I"$(INLINE_DIR)" tests/inline/tb.cpp "$(INLINE_DIR)/libgrhsim_Inline.a" -o "$(INLINE_DIR)/sim"
+	"$(INLINE_DIR)/sim"
+	! $(GRHSIM_BIN) --cc -DBYPASS --top-module Inline --Mdir "$(INLINE_DIR)/conflict" tests/inline/Inline.fir > "$(INLINE_DIR)/conflict.log" 2>&1
+	grep -F 'conflicting inline blackbox filename: Gate.sv' "$(INLINE_DIR)/conflict.log"
+	! $(GRHSIM_BIN) --cc --top-module SideEffect --Mdir "$(INLINE_DIR)/side" tests/inline/SideEffect.sv > "$(INLINE_DIR)/side.log" 2>&1
+	grep -F 'local blocking assignments' "$(INLINE_DIR)/side.log"
+
+PLUSARGS_DIR ?= build/plusargs
+.PHONY: test-plusargs
+test-plusargs:
+	$(GRHSIM_BIN) --cc --top-module Args --Mdir "$(PLUSARGS_DIR)" $(PLUSARGS_FLAGS) tests/plusargs/Args.sv
+	$(GRHSIM_BIN) --cc --top-module ArgsFir --Mdir "$(PLUSARGS_DIR)/fir" $(PLUSARGS_FLAGS) tests/plusargs/ArgsFir.fir
+	$(MAKE) -C "$(PLUSARGS_DIR)"
+	$(MAKE) -C "$(PLUSARGS_DIR)/fir"
+	$(CXX) -std=c++20 -I"$(PLUSARGS_DIR)" -I"$(PLUSARGS_DIR)/fir" tests/plusargs/tb.cpp \
+		"$(PLUSARGS_DIR)/libgrhsim_Args.a" "$(PLUSARGS_DIR)/fir/libgrhsim_ArgsFir.a" -o "$(PLUSARGS_DIR)/sim"
+	"$(PLUSARGS_DIR)/sim" ignored +verbose_extra +limit=43 +limit=98 +mask=fF3a +step=-7 \
+		+binary=10_01 +octal=175 +word=abc +wide=11000000000000000 +rate=1.25 +path=dir/data
+
 ASSERT_TEST_DIR ?= build/assertions
 .PHONY: test-assertions
 test-assertions:
@@ -212,7 +236,7 @@ MAP_DIR ?= $(CURDIR)/build/map
 MAP_ENCODINGS := test-map-packed test-map-split test-map-default test-map-observable
 MAP_TESTS := test-map-two test-map-wildcards test-map-index test-map-four test-map-storage test-map-control test-map-host test-map-mem test-map-array test-map-shape test-map-known test-map-guarded \
 	test-map-power test-map-power-guarded test-map-power-mem test-map-power-mem-guarded test-map-residual test-map-sync test-map-tree test-map-decoder \
-	test-map-pairs test-map-pairs-backdoor $(MAP_ENCODINGS) test-map-feedback
+	test-map-pairs test-map-pairs-backdoor $(MAP_ENCODINGS) test-map-feedback test-map-plusargs test-map-plusargs-guarded
 .PHONY: test-map $(MAP_TESTS) test-map-invalid test-map-encoding
 test-map: $(MAP_TESTS) test-map-invalid test-map-encoding
 test-map-two test-map-four: MAP_TOP := MapProbe
@@ -230,6 +254,9 @@ test-map-decoder: MAP_TOP := Decoder
 test-map-decoder: MAP_EXT := fir
 test-map-guarded: MAP_TOP := Guarded
 test-map-guarded: MAP_FLAGS := --guarded-four-state
+test-map-plusargs test-map-plusargs-guarded: MAP_TOP := ArgBits
+test-map-plusargs test-map-plusargs-guarded: MAP_BENCH := plusargs
+test-map-plusargs-guarded: MAP_FLAGS := --guarded-four-state
 test-map-power test-map-power-guarded: MAP_TOP := Power
 test-map-power test-map-power-guarded: MAP_BENCH := power
 test-map-power: MAP_FLAGS := --randomize-uninitialized

@@ -73,11 +73,12 @@ def prepare_assets(version, build=None):
 def notes(tag, wheel, wolvrix):
     return f"""High-performance RTL simulation for large designs with mixed FIRRTL and SystemVerilog inputs.
 
-### Faster builds and lower peak memory
+### What's new in {tag}
 
-- Two-state FIRRTL generation skips unused annotations and compacts sparse graphs. Single-thread models with private state also simplify combinational leaf modules before flattening.
-- The default model target limits compiler jobs to the available CPU count under bare `make -j`. Explicit job counts and parent jobservers take precedence.
-- Avoid a Clang 19 crash when compiling wide XOR expressions.
+- Supply [runtime plusargs](https://github.com/{REPO}/blob/{tag}/docs/model.md#runtime-plusargs) to `--cc` models that use `$test$plusargs` and `$value$plusargs`. Change simulation arguments without rebuilding.
+- Read more [inline SystemVerilog](https://github.com/{REPO}/blob/{tag}/docs/model.md#firrtl-with-inline-sv) directly from FIRRTL, including guarded files and simple automatic functions.
+- Reduce peak memory during FIRRTL generation by sharing annotations, releasing syntax trees earlier and pruning unused nodes in eligible models.
+- Group generated C++ sources by estimated compile cost. Large models use Clang precompiled headers by default; set `GRHSIM_MODEL_PCH=0` in the generated Makefile invocation to opt out.
 
 ### Simulation modes
 

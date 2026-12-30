@@ -367,7 +367,7 @@ def parse_args():
         if args.logic_domain != "4state":
             parser.error("--guarded-four-state requires --logic-domain 4state")
         if (args.threads != "1x1" or args.threads_dpi != "none" or args.backdoor or args.trace_fst or
-                args.snapshot or kinds or args.trace_all or args.trace_match):
+                args.snapshot or "coverage" in generation or args.trace_all or args.trace_match):
             parser.error("--guarded-four-state requires single-threaded simulation without debug features")
         model_options["variant"] = "fast"
     lower_threads = min(16, os.cpu_count() or 1) if "nets" in generation else 4
@@ -380,8 +380,10 @@ def parse_args():
     )
 
 
-def reconstruct_modules(run, threads, simplify_leaves):
+def reconstruct_modules(run, threads, simplify_leaves, prune_local):
     options = ["-simplify-leaves"] if simplify_leaves else []
+    if prune_local:
+        options.append("-prune-local")
     run("grhsim-simplify-two-state-map", threads, "-all-graphs", *options)
     run("grhsim-reconstruct-idioms")
     run("grhsim-reconstruct-verify")
@@ -394,18 +396,24 @@ def reconstruct_flat(run, common):
     run("grhsim-reconstruct-verify", common[0])
 
 
-def simplify_model(run, common):
+def simplify_model(run, common, prune_local):
     # Bound cross-pass convergence on long pipelines.
     def fold():
         return run("grhsim-simplify-fold", *common, "-require-dead-operation")
 
-    for _ in range(16):
-        changed = fold()
-        changed |= run("grhsim-simplify-share", *common)
-        changed |= run("grhsim-simplify-cheapen", *common)
+    sharing = False
+    for iteration in range(16):
+        if sharing and iteration < 15:
+            sharing = (run("grhsim-simplify-share", *common)
+                       and run("grhsim-simplify-state", *common))
+            continue
+        folded = fold()
+        shared = run("grhsim-simplify-share", *common)
+        cheaper = run("grhsim-simplify-cheapen", *common)
         state_changed = run("grhsim-simplify-state", *common)
-        if not changed and not state_changed:
+        if not (folded or shared or cheaper or state_changed):
             break
+        sharing = prune_local and shared and state_changed and not (folded or cheaper)
     else:
         if state_changed:
             fold()
@@ -464,13 +472,16 @@ def generate(session, top, request, output, reconstruct=None, *, backdoor=False,
     if firrtl_model:
         request = dict(request, firrtl_options=dict(request.get("firrtl_options", {}), node_annotations=False))
         pass_args["grhsim-simplify-cheapen"] = ["-compact-sparse"]
-    session.read_sources(**request, out_design=design,
-                         generation_args=arguments("ingest-transaction-dir", "nets", "waveform", "coverage", "coverage-modules"))
-    if not session.history()[-1]["success"]:
-        raise RuntimeError("source ingestion failed")
-
     private_state = (not backdoor and not reconstruct
                      and not any(key in generation for key in ("bindings", "waveform", "snapshot")))
+    ingest_args = arguments("ingest-transaction-dir", "nets", "waveform", "coverage", "coverage-modules")
+    prune_local = (firrtl_model and private_state and "coverage" not in generation and "nets" not in generation
+                   and all(source["language"] == "firrtl" for source in request["sources"]))
+    if prune_local:
+        ingest_args.append("-gen-ingest-prune-nodes=1")
+    session.read_sources(**request, out_design=design, generation_args=ingest_args)
+    if not session.history()[-1]["success"]:
+        raise RuntimeError("source ingestion failed")
 
     def run(name, *options, keep_symbols=False):
         if private_state and randomize_initial_x and name == "grhsim-simplify-state":
@@ -488,7 +499,7 @@ def generate(session, top, request, output, reconstruct=None, *, backdoor=False,
     # Debug expressions and coverage need the original source operations.
     if not reconstruct and logic_domain == "2state":
         simplify_leaves = private_state and firrtl_model and sim_threads in (1, "1", "1x1")
-        reconstruct_modules(run, threads, simplify_leaves)
+        reconstruct_modules(run, threads, simplify_leaves, prune_local)
     run("hier-flatten", threads, "-sym-protect=stateful", keep_symbols=True)
     common = [f"-top={top}", threads]
     mapping = [f"-logic-domain={logic_domain}"]
@@ -509,7 +520,7 @@ def generate(session, top, request, output, reconstruct=None, *, backdoor=False,
         run("grhsim-emit", *common, f"-reconstruct={reconstruct}", f"-output={output}")
         return
 
-    simplify_model(run, common)
+    simplify_model(run, common, prune_local)
     reconstruct_flat(run, common)
     run("grhsim-simplify-verify", *common)
     if simplify_stats:
