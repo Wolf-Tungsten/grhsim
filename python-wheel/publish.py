@@ -75,10 +75,10 @@ def notes(tag, wheel, wolvrix):
 
 ### What's new in {tag}
 
-- Supply [runtime plusargs](https://github.com/{REPO}/blob/{tag}/docs/model.md#runtime-plusargs) to `--cc` models that use `$test$plusargs` and `$value$plusargs`. Change simulation arguments without rebuilding.
-- Read more [inline SystemVerilog](https://github.com/{REPO}/blob/{tag}/docs/model.md#firrtl-with-inline-sv) directly from FIRRTL, including guarded files and simple automatic functions.
-- Reduce peak memory during FIRRTL generation by sharing annotations, releasing syntax trees earlier and pruning unused nodes in eligible models.
-- Group generated C++ sources by estimated compile cost. Large models use Clang precompiled headers by default; set `GRHSIM_MODEL_PCH=0` in the generated Makefile invocation to opt out.
+- Speed up full generation of large FIRRTL models with parallel lowering and improvements to flattening, simplification and partitioning.
+- Add `--incr` to the first and subsequent `--cc` runs with the same `--Mdir` to reuse generation work. Keep `.grhsim-incr/` private because it contains copies of your inputs. C++ compilation still uses the generated Makefile.
+- Support [FIRRTL full-reset and exclusion annotations](https://github.com/{REPO}/blob/{tag}/docs/model.md#firrtl-with-inline-sv), FIRRTL `{{{{HierarchicalModuleName}}}}` and per-instance SystemVerilog `%m`.
+- Accept FIRRTL 4.0.0 inputs in the supported syntax subset. Skip probe forwarding for disabled layers (#10). For an explicit `enablelayer`, include the required path as shown in the [XiangShan guide](https://github.com/{REPO}/blob/{tag}/docs/xiangshan.md#kunminghu-v3-with-a-layered-difftest-gateway).
 
 ### Simulation modes
 
