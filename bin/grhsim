@@ -145,12 +145,18 @@ def debug_generation(parser, args):
     return generation
 
 
+def portable_scenario_count(value):
+    if not re.fullmatch(r"[0-9]+", value) or int(value) > 256:
+        raise argparse.ArgumentTypeError("expected an integer in 0..256")
+    return int(value)
+
+
 def argument_parser(version_text=None):
     parser = argparse.ArgumentParser(
         prog="grhsim", allow_abbrev=False, description=__doc__,
         usage="%(prog)s [--cc] [--trace-fst | --trace-all | --trace-match GLOB] [--coverage] "
               "[--snapshot] [--backdoor] [--emit-state-trace] [--state-trace PATH[:WEIGHT]] "
-              "[--export-warmstart-meta DIR] [--warmstart-islands PATH] [--warmstart-profile PATH] "
+              "[--portable-scenarios N] [--export-warmstart-meta DIR] [--warmstart-islands PATH] [--warmstart-profile PATH] "
               "[--threads N|GxC] [--threads-dpi {none,all}] --top-module TOP "
               "[--Mdir DIR] [input options] FILE ...\n"
               "       %(prog)s warmstart-profile --dag DAG.json --runtime CAL.json[:W] -o PROFILE.tsv\n"
@@ -201,6 +207,8 @@ AI agent instructions (read the GRHSIM skill):
                         help="emit built-in GrhSrc02 state-trace recorder (triggered by RuntimeOptions or +grhsim-state-trace=PATH)")
     parser.add_argument("--state-trace", action="append", default=[], metavar="PATH[:WEIGHT]",
                         help="guide partitioning with a GrhSrc01/GrhSrc02 state trace (repeatable)")
+    parser.add_argument("--portable-scenarios", type=portable_scenario_count, metavar="N",
+                        help="correlated scenarios from --state-trace (0..256, default: 96, 0 disables)")
     parser.add_argument("--state-trace-phases", type=int, default=None, metavar="N",
                         help="number of phases to evaluate per --state-trace (1..65536, default: 1024)")
     parser.add_argument("--state-trace-cold-floor", type=float, default=None, metavar="F",
@@ -359,6 +367,8 @@ def parse_args():
         generation["snapshot"] = "1"
     if args.emit_state_trace:
         generation["emit-state-trace"] = "1"
+    if args.portable_scenarios is not None and not args.state_trace:
+        parser.error("--portable-scenarios requires --state-trace")
     if args.state_trace_phases is not None:
         if not args.state_trace:
             parser.error("--state-trace-phases requires --state-trace")
@@ -410,7 +420,8 @@ def parse_args():
                          packed_logic=args.packed_logic, simplify_stats=args.simplify_stats,
                          sim_threads=args.threads, threads_dpi=args.threads_dpi, generation=generation,
                          state_traces=args.state_trace, state_trace_phases=args.state_trace_phases,
-                         state_trace_cold_floor=args.state_trace_cold_floor)
+                         state_trace_cold_floor=args.state_trace_cold_floor,
+                         portable_scenarios=args.portable_scenarios)
     if args.randomize_uninitialized:
         if args.logic_domain != "4state":
             parser.error("--randomize-uninitialized requires --logic-domain 4state")
@@ -508,7 +519,7 @@ def generate(session, top, request, output, reconstruct=None, *, backdoor=False,
              threads_dpi="none", generation=None, logic_domain="2state", variant=None,
              randomize_uninitialized=False, randomize_initial_x=False,
              packed_logic=None, simplify_stats=None,
-             state_traces=None, state_trace_phases=None, state_trace_cold_floor=None):
+             state_traces=None, state_trace_phases=None, state_trace_cold_floor=None, portable_scenarios=None):
     generation = generation or {}
     state_traces = list(state_traces or ())
 
@@ -614,6 +625,10 @@ def generate(session, top, request, output, reconstruct=None, *, backdoor=False,
             f"-ccd-count={groups}",
             *[f"-state-trace={spec}" for spec in state_traces],
         ]
+        if portable_scenarios is None:
+            portable_scenarios = 96
+        if portable_scenarios > 0:
+            guide_args.append(f"-portable-scenarios={portable_scenarios}")
         if state_trace_phases is not None:
             guide_args.append(f"-sketch-phases={state_trace_phases}")
         if state_trace_cold_floor is not None:

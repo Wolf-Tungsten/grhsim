@@ -202,6 +202,31 @@ class Topology(unittest.TestCase):
                 self.assertEqual("-gen-hier-repcut=1" in calls["grhsim-partition-merge"], expect_bilevel)
                 self.assertEqual("-gen-island-scenario-sched=1" in calls["grhsim-partition-merge"], expect_bilevel)
 
+    def test_portable_scenarios(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp, redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):
+            source = Path(tmp) / "dut.sv"
+            source.write_text("module dut; endmodule\n", encoding="utf-8")
+            base = ["grhsim", "--top-module", "dut", "--threads", "4x8", str(source)]
+            traced = [*base, "--state-trace", "workload.grhsrc"]
+            for argv, expected in [(base, None), (traced, 96), (traced + ["--portable-scenarios", "0"], None),
+                                   (traced + ["--portable-scenarios", "16"], 16),
+                                   (traced + ["--portable-scenarios=256"], 256)]:
+                with self.subTest(argv=argv), patch("sys.argv", argv):
+                    top, output, options, request = cli["parse_args"]()
+                    session = Mock()
+                    session.history.return_value = [{"success": True, "changed": False}]
+                    cli["generate"](session, top, request, output, **options)
+                    calls = {call.args[0]: call.kwargs["args"] for call in session.run_pass.call_args_list}
+                    forwarded = [arg for arg in calls["grhsim-guide"] if arg.startswith("-portable-scenarios=")]
+                    self.assertEqual(forwarded, [] if expected is None else [f"-portable-scenarios={expected}"])
+            for value in ["-1", "257", "1.5", "1_6", "+16", "16x", ""]:
+                with self.subTest(value=value), patch("sys.argv", traced + ["--portable-scenarios", value]):
+                    with self.assertRaises(SystemExit):
+                        cli["parse_args"]()
+            with patch("sys.argv", base + ["--portable-scenarios", "16"]), self.assertRaises(SystemExit):
+                cli["parse_args"]()
+
     def test_state_trace_and_warmstart_options(self):
         import json
         import tempfile
@@ -237,6 +262,7 @@ class Topology(unittest.TestCase):
                 )
             calls = {call.args[0]: call.kwargs["args"] for call in session.run_pass.call_args_list}
             self.assertIn("-source=bool-diff", calls["grhsim-guide"])
+            self.assertIn("-portable-scenarios=96", calls["grhsim-guide"])
             self.assertIn(f"-state-trace={trace}:0.6", calls["grhsim-guide"])
             self.assertIn("-sketch-phases=512", calls["grhsim-guide"])
             self.assertIn("-cold-floor=0.05", calls["grhsim-guide"])

@@ -44,12 +44,14 @@ opts.stateTrace.startEval = 20000;       // skip reset / boot
 opts.stateTrace.blocks = 16;             // 16 x 64 = 1024 phases for correlated bool-diff
 opts.stateTrace.blockLength = 64;        // phases per block (1..64)
 opts.stateTrace.blockStride = 2000;      // stratified sampling stride
-opts.stateTrace.marginalPhases = 4096;   // full-state toggle/nonzero marginal window
+opts.stateTrace.marginalPhases = 4096;   // total toggle/nonzero sampling budget
 opts.stateTrace.maxArraySnapshotBytes = 4096; // skip huge SRAMs from dense snapshots
 GrhSIM_SimTop dut(opts);
 ```
 
-The file is automatically flushed as soon as all blocks and marginal phases complete, or on model destruction.
+The recorder divides the marginal budget evenly across block starts. Here it samples 256 evaluations from each of 16 starts, including each 64-evaluation block. Set the budget to at least `blocks * blockLength` to cover every block phase. Each window starts with a fresh pre-evaluation snapshot, so changes during gaps do not count as single-cycle toggles. Overlapping evaluations count once. The header records the actual number sampled, including when the run ends early.
+
+Set `marginalPhases = 0` to record only blocks. With `blocks = 0`, the recorder collects only marginals starting at `startEval`. BoolDiff needs at least one block. The file is flushed when sampling completes or on model destruction.
 
 ### 1.2 `GrhSrc02` Binary Format Specification (Backward-Compatible with `GrhSrc01`)
 
@@ -85,10 +87,15 @@ grhsim --cc --threads 12x8 --top-module SimTop --Mdir obj_96t_guided \
   --state-trace coremark.grhsrc:0.45 \
   --state-trace microbench.grhsrc:0.35 \
   --state-trace linux50k.grhsrc:0.20 \
+  --portable-scenarios 96 \
   --state-trace-phases 1024 \
   --state-trace-cold-floor 0.02 \
   SimTop.fir ...
 ```
+
+With `--state-trace`, `--portable-scenarios N` requests correlated activity scenarios from the sampled transitions. The CLI defaults to 96 and accepts integers from 0 to 256. Use `--portable-scenarios 0` to disable them while keeping trace-guided placement. Direct callers of `grhsim-guide -source=bool-diff` can pass `-portable-scenarios=N` and default to 0.
+
+When enabled, the inner island scheduler uses up to 48 evenly spaced scenarios and falls back to one deterministic cost estimate if fewer than two are available. Short traces can yield fewer scenarios than requested.
 
 ---
 
