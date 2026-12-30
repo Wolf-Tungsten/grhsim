@@ -37,7 +37,7 @@ def list_tokens(path):
                 raise ValueError(f"{path}:{number}: {error}") from error
 
 
-def read_inputs(arguments, base, sources, flags, includes, stack=()):
+def read_inputs(arguments, base, sources, flags, includes, stack=(), file_lists=None):
     """Expand mixed-language file lists before passing sources to Wolvrix."""
     tokens = iter(arguments)
     for token in tokens:
@@ -50,7 +50,9 @@ def read_inputs(arguments, base, sources, flags, includes, stack=()):
                 if path in stack:
                     raise ValueError(f"recursive file list: {path}")
                 root = path.parent if token == "-F" else Path.cwd()
-                read_inputs(list_tokens(path), root, sources, flags, includes, (*stack, path))
+                if file_lists is not None:
+                    file_lists.append(str(path))
+                read_inputs(list_tokens(path), root, sources, flags, includes, (*stack, path), file_lists)
                 continue
             if token in ("-y", "-v"):
                 flags.extend((token, str(base / value)))
@@ -151,7 +153,7 @@ def debug_generation(parser, args):
 def argument_parser(version_text=None):
     parser = argparse.ArgumentParser(
         prog="grhsim", allow_abbrev=False, description=__doc__,
-        usage="%(prog)s [--cc] [--trace-fst | --trace-all | --trace-match GLOB] [--coverage] "
+        usage="%(prog)s [--cc] [--incr] [--trace-fst | --trace-all | --trace-match GLOB] [--coverage] "
               "[--snapshot] [--backdoor] [--threads N|GxC] [--threads-dpi {none,all}] --top-module TOP "
               "[--Mdir DIR] [input options] FILE ...\n"
               "       %(prog)s --uvm --top TOP --dut TOP.INSTANCE [--dut ...] [--run] FILE ...\n"
@@ -172,6 +174,7 @@ AI agent instructions (read the GRHSIM skill):
   {SKILL}""")
     parser.add_argument("--version", action="version", version=version_text)
     parser.add_argument("--cc", action="store_true", help="emit C++ and a Makefile (default)")
+    parser.add_argument("--incr", action="store_true", help="save input snapshots and reuse generation work under --Mdir")
     parser.add_argument("--threads", default="1", help="N or GxC, 1 to 256 simulation threads")
     parser.add_argument("--logic-domain", choices=("2state", "4state"), default="2state",
                         help="map RTL to two-state logic, optionally preserving X/Z via paired ports")
@@ -277,6 +280,13 @@ def l3_capacities():
     return sorted(map(len, caches.values()), reverse=True)
 
 
+def physical_workers(limit):
+    try:
+        return min(limit, sum(l3_capacities()) or limit)
+    except (OSError, ValueError):
+        return limit
+
+
 def automatic_layout(total):
     try:
         capacities = l3_capacities()
@@ -344,7 +354,8 @@ def parse_args():
 
     sources, flags, includes = [], [], []
     try:
-        read_inputs(inputs, Path.cwd(), sources, flags, includes)
+        file_lists = [] if args.incr else None
+        read_inputs(inputs, Path.cwd(), sources, flags, includes, file_lists=file_lists)
     except (OSError, ValueError) as error:
         parser.error(str(error))
     if not sources:
@@ -373,14 +384,15 @@ def parse_args():
                 args.snapshot or "coverage" in generation or args.trace_all or args.trace_match):
             parser.error("--guarded-four-state requires single-threaded simulation without debug features")
         model_options["variant"] = "fast"
-    lower_threads = min(16, os.cpu_count() or 1) if "nets" in generation else 4
+    # FIRRTL workers keep module-local AST and lowering scratch live together.
+    lower_threads = min(16, os.cpu_count() or 1) if not args.incr or "nets" in generation else 4
     return args.top_module, args.output, model_options, dict(
         sources=sources, tops=[args.top_module], slang_args=flags,
         firrtl_options={"resource_roots": includes, "lower_threads": lower_threads,
                         "invalid_policy": args.firrtl_invalid, "init_policy": args.firrtl_init,
                         "enabled_layers": args.firrtl_layer,
                         "randomize_disabled_reads": "RANDOMIZE_GARBAGE_ASSIGN" in defines},
-    )
+    ), file_lists
 
 
 def reconstruct_modules(run, threads, simplify_leaves, prune_local):
@@ -399,21 +411,34 @@ def reconstruct_flat(run, common):
     run("grhsim-reconstruct-verify", common[0])
 
 
-def simplify_model(run, common, prune_local):
+def simplify_model(run, common, prune_local, *, incremental=False):
     # Bound cross-pass convergence on long pipelines.
     def fold():
         return run("grhsim-simplify-fold", *common, "-require-dead-operation")
 
+    # A mutation invalidates every previous no-change result. Incremental
+    # folds and shares have first-call options, so retain their original order.
+    unchanged = set()
+
+    def step(name):
+        if name in unchanged:
+            return False
+        changed = fold() if name == "fold" else run("grhsim-simplify-" + name, *common)
+        if changed:
+            unchanged.clear()
+        elif not incremental:
+            unchanged.add(name)
+        return changed
+
     sharing = False
     for iteration in range(16):
         if sharing and iteration < 15:
-            sharing = (run("grhsim-simplify-share", *common)
-                       and run("grhsim-simplify-state", *common))
+            sharing = step("share") and step("state")
             continue
-        folded = fold()
-        shared = run("grhsim-simplify-share", *common)
-        cheaper = run("grhsim-simplify-cheapen", *common)
-        state_changed = run("grhsim-simplify-state", *common)
+        folded = step("fold")
+        shared = step("share")
+        cheaper = step("cheapen")
+        state_changed = step("state")
         if not (folded or shared or cheaper or state_changed):
             break
         sharing = prune_local and shared and state_changed and not (folded or cheaper)
@@ -454,7 +479,7 @@ def partition_model(run, common, sim_threads, threads_dpi, *, capacity=None, eps
 def generate(session, top, request, output, reconstruct=None, *, backdoor=False, sim_threads=1,
              threads_dpi="none", generation=None, logic_domain="2state", variant=None,
              randomize_uninitialized=False, randomize_initial_x=False,
-             packed_logic=None, simplify_stats=None):
+             packed_logic=None, simplify_stats=None, cache=None, sweep_workers=None):
     generation = generation or {}
 
     def arguments(*keys):
@@ -477,27 +502,41 @@ def generate(session, top, request, output, reconstruct=None, *, backdoor=False,
         pass_args["grhsim-simplify-cheapen"] = ["-compact-sparse"]
     private_state = (not backdoor and not reconstruct
                      and not any(key in generation for key in ("bindings", "waveform", "snapshot")))
-    ingest_args = arguments("ingest-transaction-dir", "nets", "waveform", "coverage", "coverage-modules",
-                            "coverage-skip-module")
+    ingest_args = arguments("ingest-transaction-dir", "ingest-incremental-dir", "nets", "waveform",
+                            "coverage", "coverage-modules", "coverage-skip-module")
     prune_local = (firrtl_model and private_state and "coverage" not in generation and "nets" not in generation
                    and all(source["language"] == "firrtl" for source in request["sources"]))
+    if (cache and firrtl_model and private_state and not variant and not simplify_stats
+            and "coverage" not in generation and "nets" not in generation):
+        ingest_args.append("-gen-ingest-incremental-local=1")
+        pass_args["grhsim-simplify-fold"] = ["-gen-ingest-incremental-local=1"]
     if prune_local:
         ingest_args.append("-gen-ingest-prune-nodes=1")
     session.read_sources(**request, out_design=design, generation_args=ingest_args)
     if not session.history()[-1]["success"]:
         raise RuntimeError("source ingestion failed")
+    if cache and cache.hit_after_ingest():
+        return True
+
+    if cache and firrtl_model and private_state and not variant:
+        pass_args["grhsim-simplify-share"] = [f"-gen-share-incremental-dir={cache.work}"]
 
     def run(name, *options, keep_symbols=False):
         if private_state and randomize_initial_x and name == "grhsim-simplify-state":
             options = (*options, "-unread-pairs=1")
         session.run_pass(name, design=design, args=[*options, *pass_args.get(name, ())],
                          keep_declared_symbols=keep_symbols)
+        # Compensate for module-local sharing only until the first flat
+        # share. Subsequent folds use the normal single-user rule.
+        if name in ("grhsim-simplify-fold", "grhsim-simplify-share"):
+            pass_args.pop(name, None)
         result = session.history()[-1]
         if not result["success"]:
             raise RuntimeError(f"{name} failed")
         return result["changed"]
 
-    threads = f"-threads={min(16, os.cpu_count() or 1)}"
+    workers = min(16 if cache else 24, os.cpu_count() or 1)
+    threads = f"-threads={workers}"
     print(f"grhsim: flattening and simplifying {top}", flush=True)
     run("xmr-resolve", keep_symbols=True)
     # Debug expressions and coverage need the original source operations.
@@ -524,8 +563,10 @@ def generate(session, top, request, output, reconstruct=None, *, backdoor=False,
         run("grhsim-emit", *common, f"-reconstruct={reconstruct}", f"-output={output}")
         return
 
-    simplify_model(run, common, prune_local)
-    reconstruct_flat(run, common)
+    # The repeated lowering sweeps are memory bound on SMT machines.
+    sweeps = common if sweep_workers is None else [common[0], f"-threads={min(workers, sweep_workers)}"]
+    simplify_model(run, sweeps, prune_local, incremental=cache is not None)
+    reconstruct_flat(run, sweeps)
     run("grhsim-simplify-verify", *common)
     if simplify_stats:
         run("grhsim-stats", "-part=simplify", *common, f"-model-output={simplify_stats}")
@@ -620,7 +661,7 @@ def main():
     emit_model(*parse_args())
 
 
-def emit_model(top, output, model_options, request):
+def emit_model(top, output, model_options, request, file_lists=None):
     if __package__:
         from . import wolvrix
     else:
@@ -630,6 +671,23 @@ def emit_model(top, output, model_options, request):
     previous = previous_sources(output, top)
     with tempfile.TemporaryDirectory(dir=output, prefix=".grhsim-") as work:
         scratch = Path(work).resolve()
+        cache = None
+        if file_lists is not None:
+            if __package__:
+                from .grhsim_incr import Incremental
+            else:
+                import runpy
+                Incremental = runpy.run_path(str(HERE / "grhsim_incr.py"))["Incremental"]
+            cache = Incremental(output, scratch, request, model_options, file_lists, __file__, wolvrix)
+            if cache.hit():
+                print(f"grhsim: incremental hit, reusing {output / 'manifest.json'}")
+                return
+            cache.prepare()
+            model_options["generation"]["ingest-incremental-dir"] = str(cache.work)
+            if cache.pack_valid:
+                request["firrtl_options"]["lower_threads"] = min(16, os.cpu_count() or 1)
+        if cache is None:
+            model_options["sweep_workers"] = physical_workers(24)
         generation = model_options.pop("generation")
         generation["ingest-transaction-dir"] = str(scratch / "ingest")
         model = scratch / "model"
@@ -651,7 +709,10 @@ def emit_model(top, output, model_options, request):
                 generate(session, top, request, model, generation=production, **dict(model_options, variant="fallback"))
             fallback = json.loads((model / "manifest.json").read_text())
         with wolvrix.Session() as session:
-            generate(session, top, request, model, generation=production, **model_options)
+            if generate(session, top, request, model, generation=production,
+                        cache=cache if not observe and not fallback else None, **model_options):
+                print(f"grhsim: incremental hit after dependency resolution, reusing {output / 'manifest.json'}")
+                return
         if observe:
             if not bindings.is_file():
                 raise RuntimeError("installed Wolvrix lacks debug reconstruction, rebuild the release")
@@ -716,6 +777,8 @@ clean-debug-pch:
             dest = output / file.name
             if dest.is_dir() or (dest.exists() and not replacing):
                 raise ValueError(f"refusing to overwrite {dest}")
+        if cache:
+            cache.stage(files)
         for file in files:
             file.replace(output / file.name)
         if f"grhsim_{top}_debug0.cpp" in previous.difference(manifest["sources"]):
@@ -724,6 +787,8 @@ clean-debug-pch:
             (output / name).unlink(missing_ok=True)
             if name.endswith("_debug.cpp"):
                 (output / "debug-unavailable.tsv").unlink(missing_ok=True)
+        if cache:
+            cache.publish()
     print(f"grhsim: generated {output / manifest['header']} and {output / 'Makefile'}")
 
 

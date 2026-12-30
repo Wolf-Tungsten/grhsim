@@ -11,6 +11,35 @@ cli = runpy.run_path(str(Path(__file__).resolve().parents[1] / "bin/grhsim"))
 
 
 class Topology(unittest.TestCase):
+    def test_simplify_reuses_only_unchanged_suffix(self):
+        for last_change in range(4):
+            calls = []
+
+            def run(name, *args):
+                calls.append(name.split("-")[-1])
+                return len(calls) == last_change + 1
+
+            cli["simplify_model"](run, [], False)
+            cycle = ["fold", "share", "cheapen", "state"]
+            self.assertEqual(calls, cycle + cycle[:last_change + 1] + ["decode"])
+
+    def test_shared_literals_only_before_first_share(self):
+        session = Mock()
+        session.history.return_value = [{"success": True, "changed": True}]
+        cache = Mock()
+        cache.hit_after_ingest.return_value = False
+        with redirect_stdout(io.StringIO()):
+            cli["generate"](session, "Top", {"sources": [{"language": "firrtl"}]}, "out", cache=cache)
+        flag = "-gen-ingest-incremental-local=1"
+        self.assertIn(flag, session.read_sources.call_args.kwargs["generation_args"])
+        folds = [call.kwargs["args"] for call in session.run_pass.call_args_list
+                 if call.args[0] == "grhsim-simplify-fold"]
+        # 16 changing rounds, the final cleanup, reconstruction and partition.
+        self.assertEqual(len(folds), 19)
+        self.assertIn(flag, folds[0])
+        for args in folds[1:]:
+            self.assertNotIn(flag, args)
+
     def test_explicit(self):
         for g, c in [(1, 1), (1, 8), (2, 8), (2, 2), (4, 8), (16, 16), (64, 4)]:
             spec = f"{g}x{c}"
@@ -70,6 +99,27 @@ class Topology(unittest.TestCase):
             for total, expected in [(1, (1, 1)), (8, (1, 8)), (12, (2, 6)), (16, (2, 8)),
                                     (32, (4, 8)), (64, (8, 8)), (128, (1, 128))]:
                 self.assertEqual(cli["topology"](total), expected)
+
+    def test_sweep_workers(self):
+        with self.machine([*range(16), *range(64, 72)]), patch.object(os, "cpu_count", return_value=24):
+            workers = cli["physical_workers"](24)
+            self.assertEqual(workers, 16)
+            self.assertEqual(cli["physical_workers"](8), 8)
+            session = Mock()
+            session.history.return_value = [{"success": True, "changed": False}]
+            with redirect_stdout(io.StringIO()):
+                cli["generate"](session, "dut", {"sources": []}, "out", sim_threads="2x8",
+                                sweep_workers=workers)
+            calls = {}
+            for call in session.run_pass.call_args_list:
+                calls.setdefault(call.args[0], call.kwargs["args"])
+            for step in ("fold", "share", "cheapen", "state"):
+                self.assertIn("-threads=16", calls[f"grhsim-simplify-{step}"])
+            self.assertIn("-threads=24", calls["hier-flatten"])
+            self.assertIn("-threads=24", calls["grhsim-partition-merge"])
+            self.assertIn("-sim-threads=16", calls["grhsim-partition-merge"])
+        with self.machine(range(8), {(0, "topology/thread_siblings_list"): None}):
+            self.assertEqual(cli["physical_workers"](24), 24)
 
     def test_affinity_and_smt(self):
         with self.machine([*range(8), *range(64, 72), *range(72, 76)]):

@@ -221,7 +221,10 @@ constexpr ModelPort ports[] = {{
 }};
 
 void* create() {{
-    auto instance = std::make_unique<Instance>(Dut::RuntimeOptions{{.instancePath = {json.dumps(dut["path"])}}});
+    auto instance = std::make_unique<Instance>(Dut::RuntimeOptions{{
+        .instancePath = {json.dumps(dut["path"])},
+        .scopePrefixToStrip = {json.dumps("" if "flat_body" in dut else "dut")}
+    }});
     instance->init();
     {"instance->debug.emplace(*instance);" if observe else ""}
     return instance.release();

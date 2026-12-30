@@ -24,7 +24,8 @@ circuit Wiring :%[[
     inst c of Child
     connect y, c.y
 FIRRTL
-grhsim --cc --top-module Wiring --Mdir build/wiring Wiring.fir
+grhsim --cc --incr --top-module Wiring --Mdir build/wiring Wiring.fir
+grhsim --cc --incr --top-module Wiring --Mdir build/wiring Wiring.fir | grep -F 'incremental hit'
 test -s build/wiring/grhsim_Wiring.hpp
 test "$(grhsim --cflags)" = "-I$(grhsim --fst-include)"
 test -s "$(grhsim --fst-include)/svdpi.h"
@@ -59,7 +60,7 @@ if [[ -n ${UVM_CORE:-} ]]; then
     grep -E '^UVM_FATAL *: *0$' uvm.log
     test -s build/uvm_example/wave.fst
     test -s build/uvm_example/functional-coverage.json
-    grhsim-coverage --json build/uvm_example/coverage.json build/uvm_example/coverage.dat
+    grhsim-coverage --include-continuous --json build/uvm_example/coverage.json build/uvm_example/coverage.dat
     python3 -c 'import json; assert json.load(open("build/uvm_example/coverage.json"))["summary"]["lines"]["covered"] == 1'
 else
     if grhsim --uvm --top uvm_example --dut uvm_example.dut example/*.sv 2>uvm.log; then
@@ -69,7 +70,7 @@ else
     grep -F 'set UVM_CORE' uvm.log
 fi
 
-make test-inline test-plusargs GRHSIM_BIN=grhsim
+make test-inline test-plusargs test-full-reset test-hier-format GRHSIM_BIN=grhsim
 make test-dpi-header example example-debug GRHSIM_BIN=grhsim GRHSIM_COVERAGE_BIN=grhsim-coverage
 test -s build/debug/accumulator.fst
 test -s build/debug/html/index.html

@@ -52,6 +52,8 @@ test-wheel:
 			-v "$$wheel:/wheels/$${wheel##*/}:ro" \
 			-v "$(ROOT)/tests/inline:/work/tests/inline:ro" \
 			-v "$(ROOT)/tests/plusargs:/work/tests/plusargs:ro" \
+			-v "$(ROOT)/tests/full-reset:/work/tests/full-reset:ro" \
+			-v "$(ROOT)/tests/hier-format:/work/tests/hier-format:ro" \
 			-v "$(ROOT)/tests/uvm/dpi_header.c:/work/tests/uvm/dpi_header.c:ro" \
 			-v "$(ROOT)/Makefile:/work/Makefile:ro" -v "$(CURDIR)/test-wheel.sh:/test-wheel.sh:ro" \
 			"$(WHEEL_BASE)" bash /test-wheel.sh "/wheels/$${wheel##*/}"; \
