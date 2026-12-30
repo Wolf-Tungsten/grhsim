@@ -22,8 +22,11 @@ module partition_hdl;
         if (uvm_hdl_deposit("partition_hdl.dut.state", 'x)) $fatal(1, "X deposit");
         if (!uvm_hdl_deposit("partition_hdl.dut.state", 'ha7)) $fatal(1, "deposit");
         #1;
-        if (q !== 8'ha7 || !uvm_hdl_read("partition_hdl.dut.state", value) || value !== 8'ha7)
+        if (q !== 8'ha7 || dut.state !== q || !uvm_hdl_read("partition_hdl.dut.state", value) || value !== 8'ha7)
             $fatal(1, "backdoor to output");
+        dut.state[0] = 0;
+        if (!uvm_hdl_read("partition_hdl.dut.state", value) || value !== 8'ha6)
+            $fatal(1, "XMR and UVM HDL must share state");
         clk = 0;
         #1 clk = 1;
         #1;

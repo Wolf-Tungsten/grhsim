@@ -23,14 +23,19 @@ def read_report(path):
             key = tuple(fields[:-1])
             valid = (site.isdecimal() and hits.isdecimal() and key not in counts
                      and labels.setdefault(site, key[1:5]) == key[1:5])
-            if kind in ("unavailable-line", "unavailable-branch", "unavailable-fsm"):
+            if kind in ("unavailable-line", "unavailable-continuous", "unavailable-branch", "unavailable-fsm",
+                        "unavailable-toggle", "unavailable-condition"):
                 valid &= bool(start) and end == "-" and hits == "0"
             elif kind == "fsm":
                 valid &= start.isdecimal() and (end in ("-", "?") or end.isdecimal())
             else:
                 parts = source.rsplit(":", 2)
-                valid &= (kind in ("line", "branch") and start == end == "-" and len(parts) == 3
+                valid &= (kind in ("line", "continuous", "branch", "toggle", "condition") and start == end == "-" and len(parts) == 3
                           and parts[1].isdecimal() and parts[2].isdecimal())
+                if kind == "toggle":
+                    valid &= arm.endswith((":0->1", ":1->0"))
+                elif kind == "condition":
+                    valid &= arm in ("true", "false") or (bool(arm.strip("-")) and set(arm) <= {"0", "1", "-"})
             if not valid:
                 raise ValueError(f"{path}:{number} invalid or duplicate coverage record")
             counts[key] = int(hits)
@@ -51,7 +56,11 @@ def domain(counts):
 
 def write_lcov(path, lines, branches):
     records = defaultdict(list)
-    for (src, line), hits in sorted(lines.items()):
+    # LCOV has one DA record per physical line. Preserve partial misses.
+    physical = {}
+    for (src, line, _), hits in lines.items():
+        physical[src, line] = min(physical.get((src, line), hits), hits)
+    for (src, line), hits in sorted(physical.items()):
         records[src].append(f"DA:{line},{hits}")
     for (src, line, site, _), hits in sorted(branches.items()):
         records[src].append(f"BRDA:{line},{site},0,{hits}")
@@ -76,11 +85,13 @@ def summary(name, counts, missing, minimum=1):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reports", nargs="+", type=Path)
+    parser.add_argument("--include-continuous", action="store_true",
+                        help="also count SV continuous assignments and net initializers as line points")
     parser.add_argument("--annotate", type=Path, metavar="DIR",
                         help="write line-aligned SV/Verilog listings for files with misses")
     parser.add_argument("--annotate-all", action="store_true", help="also annotate fully covered files")
     parser.add_argument("--annotate-min", type=int, default=1, metavar="N",
-                        help="minimum hits for covered lines and branch arms (default: 1)")
+                        help="minimum hits for lines, branches, conditions and toggles (default: 1)")
     parser.add_argument("--html", type=Path, metavar="DIR", help="write an offline report at DIR/index.html")
     parser.add_argument("--json", type=Path, metavar="FILE", help="write JSON coverage with uncovered lines by file")
     parser.add_argument("--merge", type=Path, help="write combined TSV")
@@ -106,9 +117,12 @@ def main():
             raise ValueError(f"{path} has different coverage sites or FSM states")
         counts.update(run)
     lines, branches, states, arcs = Counter(), Counter(), Counter(), Counter()
+    points = {"condition": Counter(), "toggle": Counter()}
     gaps, unexpected = [], {}
     for key, hits in counts.items():
         site, kind, source, arm, instance, start, end = key
+        if kind in ("continuous", "unavailable-continuous") and not args.include_continuous:
+            continue
         if kind.startswith("unavailable-"):
             gaps.append((kind, source, arm, instance, start))
             continue
@@ -122,8 +136,10 @@ def main():
                 arcs[instance, int(start), int(end)] += hits
             continue
         file, line, column = source.rsplit(":", 2)
-        if kind == "line":
-            lines[file, int(line)] += hits
+        if kind in ("line", "continuous"):
+            lines[file, int(line), int(column)] += hits
+        elif kind in points:
+            points[kind][file, int(line), int(column), instance, arm, int(site)] += hits
         else:
             branches[file, int(line), int(site), f"{column} {instance} {arm}"] += hits
     targets = {}
@@ -140,6 +156,9 @@ def main():
                 print(" ", *gap)
     summary("lines", lines, args.missing, args.annotate_min)
     summary("branches", branches, args.missing, args.annotate_min)
+    for kind, values in points.items():
+        if values:
+            summary(kind + "s", values, args.missing, args.annotate_min)
     summary("states", states, args.missing)
     if targets:
         summary("target arcs", targets, args.missing)

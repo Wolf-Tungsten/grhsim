@@ -79,6 +79,9 @@ def read_inputs(arguments, base, sources, flags, includes, stack=()):
             sources.append({"language": language, "path": str(path)})
 
 
+COVERAGE_KINDS = ("line", "branch", "fsm", "toggle", "condition")
+
+
 def debug_arguments(parser):
     parser.add_argument("--trace-fst", action="store_true", help="emit on-demand FST waveform support")
     parser.add_argument("--trace-level", choices=("state-only", "default", "all"),
@@ -88,8 +91,8 @@ def debug_arguments(parser):
                         help="trace matching internal net paths in addition to ports and state (repeatable)")
     parser.add_argument("--debug-history", action="store_true",
                         help="reconstruct discarded deterministic registers by stepping Debug from reset")
-    parser.add_argument("--coverage", action="store_true", help="reconstruct line, branch and FSM coverage")
-    for kind in ("line", "branch", "fsm"):
+    parser.add_argument("--coverage", action="store_true", help="enable all RTL coverage kinds")
+    for kind in COVERAGE_KINDS:
         parser.add_argument("--coverage-" + kind, action="store_true", help=f"reconstruct {kind} coverage")
     parser.add_argument("--coverage-module", action="append", default=[], metavar="GLOB",
                         help="limit automatic discovery to matching module names (repeatable)")
@@ -98,7 +101,7 @@ def debug_arguments(parser):
 
 
 def debug_generation(parser, args):
-    kinds = [kind for kind in ("line", "branch", "fsm")
+    kinds = [kind for kind in COVERAGE_KINDS
              if args.coverage or getattr(args, "coverage_" + kind) or (kind == "fsm" and args.fsm)]
     generation = {}
     if args.trace_level:
@@ -474,7 +477,8 @@ def generate(session, top, request, output, reconstruct=None, *, backdoor=False,
         pass_args["grhsim-simplify-cheapen"] = ["-compact-sparse"]
     private_state = (not backdoor and not reconstruct
                      and not any(key in generation for key in ("bindings", "waveform", "snapshot")))
-    ingest_args = arguments("ingest-transaction-dir", "nets", "waveform", "coverage", "coverage-modules")
+    ingest_args = arguments("ingest-transaction-dir", "nets", "waveform", "coverage", "coverage-modules",
+                            "coverage-skip-module")
     prune_local = (firrtl_model and private_state and "coverage" not in generation and "nets" not in generation
                    and all(source["language"] == "firrtl" for source in request["sources"]))
     if prune_local:
@@ -633,7 +637,7 @@ def emit_model(top, output, model_options, request):
         # frontend session recovers expressions before optimization erases them.
         observe = "nets" in generation or "coverage" in generation
         production = {key: value for key, value in generation.items()
-                      if key not in ("nets", "coverage", "coverage-modules", "history", "fsms")}
+                      if key not in ("nets", "coverage", "coverage-modules", "coverage-skip-module", "history", "fsms")}
         bindings = scratch / "bindings"
         if observe:
             production["bindings"] = str(bindings)

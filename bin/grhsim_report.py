@@ -73,9 +73,10 @@ def badge(hits, minimum=1):
 class Source:
     def __init__(self, path):
         self.path = Path(path)
-        self.lines = {}
+        self.lines = defaultdict(dict)
         self.groups = defaultdict(lambda: defaultdict(list))
         self.arms = []
+        self.points = defaultdict(list)
         self.instance_lines = defaultdict(Counter)
         self.instance_arms = defaultdict(list)
         self.gaps = defaultdict(list)
@@ -83,13 +84,25 @@ class Source:
         self.page = None
         self.duplicate = False
 
+    def line_counts(self):
+        return [hits for columns in self.lines.values() for hits in columns.values()]
+
+    def uncovered_lines(self, minimum):
+        return sorted(n for n, columns in self.lines.items() if min(columns.values()) < minimum)
+
     def misses(self, minimum):
-        return sorted({line for line, hits in self.lines.items() if hits < minimum}
+        return sorted(set(self.uncovered_lines(minimum))
+                      | {line for line, points in self.points.items() if any(p[-1] < minimum for p in points)}
                       | {line for line, groups in self.groups.items()
                          if any(h < minimum for arms in groups.values() for _, _, h in arms)})
 
     def details(self, line, minimum, html):
         parts = []
+        columns = self.lines.get(line, {})
+        if len(columns) > 1:
+            for col, hits in sorted(columns.items()):
+                text = f'line col {col}: {hits}'
+                parts.append(f'<span class="arm {status(hits, minimum)}">{text}</span>' if html else text)
         for (column, instance), arms in sorted(self.groups.get(line, {}).items()):
             total = sum(h for _, _, h in arms)
             label = f'col {column} · {instance}'
@@ -103,6 +116,9 @@ class Source:
                 parts.append(f'<div class="branch">{escape(label)} {" ".join(items)}</div>')
             else:
                 parts.append(f'{label} {", ".join(items)}')
+        for kind, col, inst, site, arm, hits in self.points.get(line, []):
+            text = f'{kind} col {col} · {inst} {arm}: {hits}'
+            parts.append(f'<span class="arm {status(hits, minimum)}">{escape(text)}</span>' if html else text)
         for gap in self.gaps.get(line, []):
             parts.append(f'<div class="warn">{escape(gap)}</div>' if html else gap)
         return ('' if html else ' | ').join(parts)
@@ -110,7 +126,7 @@ class Source:
     def write(self, minimum):
         if not self.listing and not self.page:
             return
-        points = self.lines.keys() | self.groups.keys() | self.gaps.keys()
+        points = self.lines.keys() | self.groups.keys() | self.gaps.keys() | self.points.keys()
         last = max(points)
         # A single flattened FIRRTL source can exceed a gigabyte.
         sparse = self.path.stat().st_size > 8 * 1024 * 1024
@@ -120,7 +136,7 @@ class Source:
             page = stack.enter_context(self.page.open('w', encoding='utf-8')) if self.page else None
             if page:
                 start(page, self.path.name, str(self.path))
-                print(f'<p>Lines: {ratio(self.lines.values(), minimum)} · '
+                print(f'<p>Lines: {ratio(self.line_counts(), minimum)} · '
                       f'Branch arms: {ratio(self.arms, minimum)} · Minimum hits: {minimum}</p>'
                       '<p>Blank counts indicate uninstrumented lines. Branch shares use samples '
                       'of the same condition in one instance.</p>', file=page)
@@ -134,7 +150,7 @@ class Source:
                             ratio(self.instance_arms[inst], minimum)) for inst in instances))
                     print('</details>', file=page)
                 print('<div class="scroll"><table class="source"><thead><tr><th>Line</th>'
-                      '<th>Hits</th><th>Source and branch counts</th></tr></thead><tbody>', file=page)
+                      '<th>Hits or covered/total</th><th>Source and coverage counts</th></tr></thead><tbody>', file=page)
             n = 0
             for n, raw in enumerate(src, 1):
                 if sparse and not listing and n not in points:
@@ -142,7 +158,8 @@ class Source:
                         break
                     continue
                 code = raw.rstrip('\r\n')
-                hits = self.lines.get(n)
+                columns = self.lines.get(n)
+                hits = min(columns.values()) if columns else None
                 if listing:
                     mark = '' if hits is None else ('%' if hits < minimum else '') + str(hits)
                     extra = self.details(n, minimum, False)
@@ -151,6 +168,8 @@ class Source:
                 if page and (not sparse or n in points):
                     kind = '' if hits is None else status(hits, minimum)
                     count = '' if hits is None else f'{hits:,}'
+                    if columns and len(columns) > 1:
+                        count = f'{sum(h >= minimum for h in columns.values())}/{len(columns)}'
                     print(f'<tr id="L{n}" class="{kind}"><td class="num"><a href="#L{n}">{n}</a></td>'
                           f'<td class="num">{count}</td><td><pre>{escape(code)}</pre>'
                           f'{self.details(n, minimum, True)}</td></tr>', file=page)
@@ -160,15 +179,23 @@ class Source:
                 print('</tbody></table></div></main></html>', file=page)
 
 
+def point_hits(sources, kind):
+    return [p[-1] for src in sources for points in src.points.values() for p in points if p[0] == kind]
+
+
 def overview(path, sources, args, lines, arms, states, arcs, targets, unexpected, gaps):
     minimum = args.annotate_min
     with path.open('w', encoding='utf-8') as out:
         start(out, 'RTL coverage', f'{len(args.reports)} run(s) · {len(sources)} source file(s) · '
-              f'Minimum line and branch hits: {minimum}', home=True)
+              f'Minimum source point hits: {minimum}', home=True)
         print('<div class="cards">', file=out)
-        metrics = [('Source lines', ratio(lines.values(), minimum)), ('Branch arms', ratio(arms, minimum)),
+        metrics = [('Line points', ratio(lines.values(), minimum)), ('Branch arms', ratio(arms, minimum)),
                    ('Declared states', ratio(states.values())),
                    ('Target transitions', ratio(targets.values())) if targets else ('Observed transitions', str(len(arcs)))]
+        for kind in ('condition', 'toggle'):
+            values = point_hits(sources, kind)
+            if values:
+                metrics.append((kind.title() + 's', ratio(values, minimum)))
         for title, value in metrics:
             print(f'<article>{title}<b>{value}</b></article>', file=out)
         print('</div>', file=out)
@@ -176,7 +203,7 @@ def overview(path, sources, args, lines, arms, states, arcs, targets, unexpected
             print(f'<p class="warn">Incomplete coverage: {len(gaps)} unavailable points excluded '
                   'from percentages. See details below.</p>', file=out)
         if sources:
-            print('<h2>Source files</h2><p>Lines combine all instances. Branch arms are counted per instance. '
+            print('<h2>Source files</h2><p>Line points combine instances at the same line and column. Branch arms are counted per instance. '
                   'Select a line number to inspect a miss.</p>', file=out)
             rows = []
             for src in sources:
@@ -187,8 +214,10 @@ def overview(path, sources, args, lines, arms, states, arcs, targets, unexpected
                 links = ' '.join(f'<a href="{src.page.name}#L{n}">{n}</a>' for n in misses[:15])
                 if len(misses) > 15:
                     links += f' … ({len(misses)} lines)'
-                rows.append((link, ratio(src.lines.values(), minimum), ratio(src.arms, minimum), links or '—'))
-            table(out, ['File', 'Lines', 'Branch arms', 'Missed lines or arms'], rows)
+                rows.append((link, ratio(src.line_counts(), minimum), ratio(src.arms, minimum),
+                             ratio(point_hits([src], 'condition'), minimum),
+                             ratio(point_hits([src], 'toggle'), minimum), links or '—'))
+            table(out, ['File', 'Lines', 'Branch arms', 'Conditions', 'Toggles', 'Missed points'], rows)
         if states:
             print('<h2>State visits</h2>', file=out)
             table(out, ['Register', 'State', 'Hits'],
@@ -233,6 +262,8 @@ def write_json(args, sources, lines, arms, states, arcs, targets, unexpected, ga
         'summary': {
             'lines': totals(lines.values(), minimum),
             'branches': totals(arms, minimum),
+            'conditions': totals(point_hits(sources.values(), 'condition'), minimum),
+            'toggles': totals(point_hits(sources.values(), 'toggle'), minimum),
             'states': totals(states.values()),
             'target_arcs': totals(targets.values()),
         },
@@ -259,9 +290,19 @@ def write_json(args, sources, lines, arms, states, arcs, targets, unexpected, ga
                     })
         report['files'].append({
             'path': path,
-            'uncovered_lines': sorted(n for n, h in src.lines.items() if h < minimum),
-            'line_hits': dict(sorted(src.lines.items())),
+            'uncovered_lines': src.uncovered_lines(minimum),
+            'line_hits': {n: sum(cols.values()) for n, cols in sorted(src.lines.items())},
+            'line_points': [
+                {'line': n, 'column': col, 'hits': hits, 'covered': hits >= minimum}
+                for n, cols in sorted(src.lines.items()) for col, hits in sorted(cols.items())
+            ],
             'branches': branches,
+            **{kind + 's': [
+                {'site': site, 'line': line, 'column': col, 'instance': inst,
+                 'arm': arm, 'hits': hits, 'covered': hits >= minimum}
+                for line, points in sorted(src.points.items())
+                for name, col, inst, site, arm, hits in points if name == kind
+            ] for kind in ('condition', 'toggle')},
         })
     with args.json.open('w', encoding='utf-8') as out:
         json.dump(report, out, ensure_ascii=False, indent=2)
@@ -270,27 +311,33 @@ def write_json(args, sources, lines, arms, states, arcs, targets, unexpected, ga
 
 def render(args, counts, lines, states, arcs, targets, unexpected, gaps):
     sources = {}
+    source_paths = set()
     arms = []
     for (site, kind, source, arm, instance, reason, _), hits in counts.items():
         if kind.endswith('fsm') or source == '-':
             continue
         path, line, col = source.rsplit(':', 2)
+        source_paths.add(Path(path))
+        if kind in ('continuous', 'unavailable-continuous') and not args.include_continuous:
+            continue
         n = int(line)
         if n < 1:
             raise ValueError(f'invalid source location {source}')
         if path not in sources:
             sources[path] = Source(path)
         src = sources[path]
-        if kind == 'line':
-            src.lines[n] = lines[path, n]
+        if kind in ('line', 'continuous'):
+            src.lines[n][int(col)] = lines[path, n, int(col)]
             if args.html:
-                src.instance_lines[instance][n] += hits
+                src.instance_lines[instance][n, int(col)] += hits
         elif kind == 'branch':
             src.groups[n][int(col), instance].append((int(site), arm, hits))
             if args.html:
                 src.instance_arms[instance].append(hits)
             src.arms.append(hits)
             arms.append(hits)
+        elif kind in ('condition', 'toggle'):
+            src.points[n].append((kind, int(col), instance, int(site), arm, hits))
         else:
             src.gaps[n].append(f'{kind} {arm} ({instance}): {reason}')
 
@@ -310,7 +357,7 @@ def render(args, counts, lines, states, arcs, targets, unexpected, gaps):
                 src.listing = args.annotate / f'{src.path.stem}{suffix}_annotated{src.path.suffix}'
                 outputs.append(src.listing)
     # Never replace RTL, input reports or another output through an alias.
-    protected = args.reports + [s.path for s in files]
+    protected = args.reports + list(source_paths)
     paths = {p.resolve() for p in protected}
     inodes = set()
     for p in protected:

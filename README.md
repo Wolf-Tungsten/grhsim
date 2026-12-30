@@ -272,7 +272,7 @@ grhsim-coverage --help
 | [Four-state simulation](docs/four-state.md) | X/Z port encoding, guarded evaluation and [SVVM initialization](docs/four-state.md#initialize-four-state-storage-with-svvm) |
 | [Backdoor state access](docs/backdoor.md) | Find registers, read and write state, sample multiple signals, handle wide arrays |
 | [Record waveforms](docs/waveform.md) | FST levels, signal filters, capture windows |
-| [Measure coverage](docs/coverage.md) | Line, branch and FSM counters, [JSON for review](docs/coverage.md#review-uncovered-lines-in-json), HTML and annotated RTL |
+| [Measure coverage](docs/coverage.md) | Line, branch, condition, toggle and FSM counters, [JSON for review](docs/coverage.md#review-uncovered-lines-in-json), HTML and annotated RTL |
 | [Run XiangShan with DiffTest](docs/xiangshan.md) | FIRRTL + SV, [split SV](docs/xiangshan.md#xiangshan-systemverilog), CoreMark and checkpoints |
 | [GRHSIM skill for AI agents](skills/grhsim/SKILL.md) | Generate, run and debug a model, review coverage |
 

@@ -160,6 +160,26 @@ test-large-memory:
 	"$(LARGE_MEM_DIR)/sim"
 
 COVERAGE_TEST_DIR ?= build/coverage-tests
+.PHONY: test-coverage-conditions
+test-coverage-conditions:
+	$(GRHSIM_BIN) --top-module Conditions --Mdir "$(COVERAGE_TEST_DIR)/sv" \
+		--coverage-line --coverage-condition tests/coverage/Conditions.sv
+	$(MAKE) -C "$(COVERAGE_TEST_DIR)/sv"
+	$(CXX) -std=c++20 -I"$(COVERAGE_TEST_DIR)/sv" tests/coverage/conditions.cpp \
+		"$(COVERAGE_TEST_DIR)/sv/libgrhsim_Conditions.a" -o "$(COVERAGE_TEST_DIR)/conditions"
+	cd "$(COVERAGE_TEST_DIR)" && ./conditions
+	$(GRHSIM_COVERAGE_BIN) --json "$(COVERAGE_TEST_DIR)/conditions.json" "$(COVERAGE_TEST_DIR)/conditions.dat"
+
+.PHONY: test-coverage-model
+test-coverage-model: test-coverage-conditions
+	$(GRHSIM_BIN) --top-module CoverageProbe --Mdir "$(COVERAGE_TEST_DIR)/model" \
+		--coverage-toggle --coverage-condition tests/coverage/Probe.fir
+	$(MAKE) -C "$(COVERAGE_TEST_DIR)/model"
+	$(CXX) -std=c++20 -I"$(COVERAGE_TEST_DIR)/model" tests/coverage/probe.cpp \
+		"$(COVERAGE_TEST_DIR)/model/libgrhsim_CoverageProbe.a" -o "$(COVERAGE_TEST_DIR)/probe"
+	cd "$(COVERAGE_TEST_DIR)" && ./probe
+	$(GRHSIM_COVERAGE_BIN) --json "$(COVERAGE_TEST_DIR)/coverage.json" "$(COVERAGE_TEST_DIR)/coverage.dat"
+
 .PHONY: test-coverage
 test-coverage:
 	@mkdir -p "$(COVERAGE_TEST_DIR)"

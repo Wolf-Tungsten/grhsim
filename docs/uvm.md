@@ -65,6 +65,29 @@ use `-DUVM_NO_DPI` to disable it. The RTL boundary is two-state; unknown
 inputs are rejected unless you explicitly select `--x-input-zero`.
 See [partition limits](../wolvrix/docs/svvm-partition.md#current-limits).
 
+## Access DUT signals from SystemVerilog
+
+Reference packed DUT ports, internal wires and registers by their elaborated
+paths. The partitioner discovers these cross-module references (XMR) in the
+testbench. No extra flag is needed. For a retained register, a procedural
+assignment deposits a value and the next RTL write can replace it.
+
+```systemverilog
+initial begin
+    @(posedge dut.u.ready);
+    $display("state = %h", $root.tb_top.dut.u.state);
+    dut.u.state[7:4] = 4'hb;
+end
+```
+
+Read combinational results after the DUT has settled. Clocked assertions
+sample the value before the edge. The register interface becomes available
+after the first evaluation. It rejects X/Z deposits and writes to
+combinational probes. Unpacked memories, continuous drives into the DUT,
+`force` and `release` are outside this interface. The separate string-based
+`uvm_hdl_read` and `uvm_hdl_deposit` calls still require an explicit
+`--backdoor-path tb_top.dut.u.state` for each register up to 64 bits.
+
 ## Waveforms and coverage
 
 Enable either option independently or combine them. No C++ testbench is needed:
@@ -84,8 +107,10 @@ Running again in the same directory replaces the files.
 - `--trace-fst` writes `wave.fst` with DUT ports and retained state. Use
   `--trace-all` for named internal nets as well. The scheduler records settled
   values at simulation timestamps, not individual model evaluations.
-- `--coverage` writes RTL line, branch and FSM counts to `coverage.dat`.
-  Use `--coverage-line`, `--coverage-branch` or `--coverage-fsm` for a subset.
+- `--coverage` writes RTL line, branch, condition, toggle and FSM counts to
+  `coverage.dat`. Combine `--coverage-line`, `--coverage-branch`,
+  `--coverage-condition`, `--coverage-toggle` and `--coverage-fsm` for a subset.
+  See [counting rules](coverage.md#interpret-the-counts).
   With multiple DUTs, each FST and RTL coverage filename starts with the
   instance path, e.g. `tb_top.dut.wave.fst` and `tb_top.dut.coverage.dat`.
   For an explicit FSM in an ordinary module wrapper, use the model-local
