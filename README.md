@@ -202,6 +202,30 @@ Passing both files together lets GRHSIM resolve the external `Adder`.
 `--Mdir` selects the directory for the generated header, sources and
 Makefile. The second command builds `libgrhsim_Accumulator.a`.
 
+For repeated generation, add `--incr` to the first and subsequent
+`--cc` invocations with the same `--Mdir`. This stores **copies of the
+input sources** and private binary checkpoints in `--Mdir/.grhsim-incr/`.
+Allow extra disk space for the previous and pending snapshots. Use one
+writer per output directory. Do not share snapshots with untrusted users.
+Delete the snapshot directory to start fresh.
+
+If all inputs, options, tools and generated files are unchanged, GRHSIM
+can skip generation. Library searches and indirect dependencies require
+frontend resolution first. `--simplify-stats` always runs generation.
+
+With one FIRRTL file (optionally alongside SV), an edit can reuse unchanged
+interface summaries and eligible two-state graphs of any size. GRHSIM
+replays inferred widths only for matching inputs, resolves resets again
+and checks final module and direct child signatures before restoring
+graphs from `modules.pack`. It relinks external implementations on every
+frontend run. Private two-state models also retain local simplifications.
+A missing or damaged pack triggers fresh lowering.
+For eligible models, the first global common-subexpression pass also checks
+previous matches against the new flattened graph. A mismatch falls back to
+normal lookup. These are generation optimizations, not a guarantee of
+identical C++ layout or an incremental C++ build. Use the same model build
+command as before.
+
 For large models, use `make -C build/example -j8` to set a compiler job
 limit. The default model target treats a bare `-j` without a jobserver
 as `-j$(nproc)` (four jobs if `nproc` is unavailable). An explicit job

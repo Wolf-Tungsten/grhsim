@@ -41,6 +41,10 @@ Pass the top and the implementations of external modules together.
 Use `-F` for paths relative to the list and `-f` for paths relative to
 the working directory. Preserve input order, include paths and defines.
 Give each top and configuration a separate output directory.
+For repeated `--cc` generation, use `--incr` from the first invocation
+and keep the same `--Mdir`. Its private `.grhsim-incr/` includes source
+copies. Do not share it or run concurrent writers. Build the resulting
+model as usual; these checkpoints do not cache C++ object files.
 
 ```sh
 grhsim --top-module Accumulator --Mdir build/model example/Accumulator.fir example/Adder.sv
