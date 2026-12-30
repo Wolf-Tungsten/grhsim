@@ -70,7 +70,7 @@ else
     grep -F 'set UVM_CORE' uvm.log
 fi
 
-make test-inline test-plusargs test-full-reset GRHSIM_BIN=grhsim
+make test-inline test-plusargs test-full-reset test-hier-format GRHSIM_BIN=grhsim
 make test-dpi-header example example-debug GRHSIM_BIN=grhsim GRHSIM_COVERAGE_BIN=grhsim-coverage
 test -s build/debug/accumulator.fst
 test -s build/debug/html/index.html
