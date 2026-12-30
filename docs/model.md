@@ -34,10 +34,14 @@ accumulator, set `dut.data` and `dut.reset`, drive `dut.clock` low and call
 
 ## FIRRTL with inline SV
 
-`--cc` reads inline SV directly from FIRRTL. For a leaf whose registers
-already reset from one input, `circt.FullResetAnnotation` with
-`resetType: "async"` constrains that input to an asynchronous reset.
-GRHSIM does not synthesize missing resets. Same-name inline files with
+`--cc` reads inline SV directly from FIRRTL. `circt.FullResetAnnotation`
+(`resetType: "async"` or `"sync"`), the legacy
+`sifive.enterprise.firrtl.FullAsyncResetAnnotation`, and the exclusion
+annotations `circt.ExcludeFromFullResetAnnotation` and
+`sifive.enterprise.firrtl.IgnoreFullAsyncResetAnnotation` constrain reset
+inference, inject missing zero resets, fold synchronous `regreset` under
+asynchronous full reset, and propagate full-reset ports through non-excluded
+child modules. Run `make test-full-reset` to exercise these annotations. Same-name inline files with
 conditional guards must yield identical tokens under the selected defines.
 Straight-line automatic integral functions can use local blocking assignments,
 `$signed`, `$unsigned` and a final return value. Run `make test-inline` for

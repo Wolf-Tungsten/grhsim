@@ -124,6 +124,16 @@ test-inline:
 	! $(GRHSIM_BIN) --cc --top-module SideEffect --Mdir "$(INLINE_DIR)/side" tests/inline/SideEffect.sv > "$(INLINE_DIR)/side.log" 2>&1
 	grep -F 'local blocking assignments' "$(INLINE_DIR)/side.log"
 
+FULL_RESET_DIR ?= build/full-reset
+.PHONY: test-full-reset
+test-full-reset:
+	$(GRHSIM_BIN) --cc --top-module FullReset --Mdir "$(FULL_RESET_DIR)" tests/full-reset/FullReset.fir tests/full-reset/ExtPass.sv
+	$(MAKE) -C "$(FULL_RESET_DIR)"
+	$(CXX) -std=c++20 -I"$(FULL_RESET_DIR)" tests/full-reset/tb.cpp "$(FULL_RESET_DIR)/libgrhsim_FullReset.a" -o "$(FULL_RESET_DIR)/sim"
+	"$(FULL_RESET_DIR)/sim"
+	! $(GRHSIM_BIN) --cc --top-module Conflict --Mdir "$(FULL_RESET_DIR)/conflict" tests/full-reset/Conflict.fir > "$(FULL_RESET_DIR)/conflict.log" 2>&1
+	grep -F 'both synchronous and asynchronous full-reset domains' "$(FULL_RESET_DIR)/conflict.log"
+
 PLUSARGS_DIR ?= build/plusargs
 .PHONY: test-plusargs
 test-plusargs:
