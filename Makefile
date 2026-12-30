@@ -136,6 +136,15 @@ test-plusargs:
 	"$(PLUSARGS_DIR)/sim" ignored +verbose_extra +limit=43 +limit=98 +mask=fF3a +step=-7 \
 		+binary=10_01 +octal=175 +word=abc +wide=11000000000000000 +rate=1.25 +path=dir/data
 
+HIER_FORMAT_DIR ?= build/hier-format
+.PHONY: test-hier-format
+test-hier-format:
+	$(GRHSIM_BIN) --cc --top-module HierFormat --Mdir "$(HIER_FORMAT_DIR)" tests/hier-format/HierFormat.sv
+	$(MAKE) -C "$(HIER_FORMAT_DIR)"
+	$(CXX) -std=c++20 -I"$(HIER_FORMAT_DIR)" tests/hier-format/tb.cpp \
+		"$(HIER_FORMAT_DIR)/libgrhsim_HierFormat.a" -o "$(HIER_FORMAT_DIR)/sim"
+	"$(HIER_FORMAT_DIR)/sim"
+
 ASSERT_TEST_DIR ?= build/assertions
 .PHONY: test-assertions
 test-assertions:
