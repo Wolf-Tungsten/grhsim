@@ -483,6 +483,15 @@ def generate(session, top, request, output, reconstruct=None, *, backdoor=False,
     if not session.history()[-1]["success"]:
         raise RuntimeError("source ingestion failed")
 
+    groups, cores = topology(sim_threads)
+    hier_bilevel = private_state and logic_domain == "2state" and groups >= 4
+    if hier_bilevel:
+        pass_args["grhsim-partition-merge"] = [
+            "-gen-hier-repcut=1",
+            "-gen-w13-tree-split=4",
+            "-gen-island-scenario-sched=1",
+        ]
+
     def run(name, *options, keep_symbols=False):
         if private_state and randomize_initial_x and name == "grhsim-simplify-state":
             options = (*options, "-unread-pairs=1")
@@ -526,9 +535,12 @@ def generate(session, top, request, output, reconstruct=None, *, backdoor=False,
     if simplify_stats:
         run("grhsim-stats", "-part=simplify", *common, f"-model-output={simplify_stats}")
     print(f"grhsim: partitioning {top}", flush=True)
+    if hier_bilevel:
+        run("grhsim-guide", f"-top={top}", "-source=predefined", "-guide-use=placement-only",
+            f"-target-threads={groups * cores}", f"-ccd-count={groups}")
     # Smaller partitions limit the work woken by a change to either plane.
     capacity = 8 if packed_logic and randomize_initial_x else None
-    groups, cores = partition_model(run, common, sim_threads, threads_dpi, capacity=capacity)
+    groups, cores = partition_model(run, common, f"{groups}x{cores}", threads_dpi, capacity=capacity)
 
     print(f"grhsim: emitting C++ for {top}", flush=True)
     emit = [*common, "-dispatch=gsim-byte", "-elide-perf-counters=1"]
