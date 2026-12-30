@@ -75,6 +75,18 @@ example-debug:
 test-topology:
 	"$(PYTHON)" tests/topology.py
 
+.PHONY: test-incr
+test-incr:
+	"$(PYTHON)" -I tests/incremental.py "$(GRHSIM_BIN)"
+
+.PHONY: test-incr-model
+test-incr-model:
+	test -n "$(INCR_MODEL)"
+	$(MAKE) -C "$(INCR_MODEL)" CPPFLAGS="$$($(GRHSIM_BIN) --cflags)"
+	$(CXX) -std=c++20 -I"$(INCR_MODEL)" $$($(GRHSIM_BIN) --cflags) tests/incremental.cpp \
+		"$(INCR_MODEL)/libgrhsim_Top.a" $$($(GRHSIM_BIN) --ldflags) -o "$(INCR_MODEL)/sim"
+	cd "$(INCR_MODEL)" && ./sim
+
 TRACE_TEST_DIR ?= build/trace
 TRACE_TEST_PCH ?= 1
 .PHONY: test-trace test-trace-hierarchy

@@ -24,7 +24,8 @@ circuit Wiring :%[[
     inst c of Child
     connect y, c.y
 FIRRTL
-grhsim --cc --top-module Wiring --Mdir build/wiring Wiring.fir
+grhsim --cc --incr --top-module Wiring --Mdir build/wiring Wiring.fir
+grhsim --cc --incr --top-module Wiring --Mdir build/wiring Wiring.fir | grep -F 'incremental hit'
 test -s build/wiring/grhsim_Wiring.hpp
 test "$(grhsim --cflags)" = "-I$(grhsim --fst-include)"
 test -s "$(grhsim --fst-include)/svdpi.h"

@@ -23,7 +23,7 @@ function(install_grhsim)
     install(FILES "${root}/bin/grhsim-coverage" DESTINATION grhsim RENAME coverage.py COMPONENT grhsim)
     install(FILES "${root}/bin/grhsim_report.py" DESTINATION grhsim COMPONENT grhsim)
     install(TARGETS svvm RUNTIME DESTINATION grhsim/bin COMPONENT grhsim)
-    install(FILES "${root}/bin/grhsim_uvm.py" "${root}/Makefile" DESTINATION grhsim COMPONENT grhsim)
+    install(FILES "${root}/bin/grhsim_uvm.py" "${root}/bin/grhsim_incr.py" "${root}/Makefile" DESTINATION grhsim COMPONENT grhsim)
     install(FILES "${root}/tests/uvm/regex.cpp" DESTINATION grhsim/tests/uvm COMPONENT grhsim)
     install(FILES "${root}/tests/map/four-state/power_adapter.cpp" "${root}/tests/map/four-state/README.md"
             DESTINATION grhsim/tests/map/four-state COMPONENT grhsim)
