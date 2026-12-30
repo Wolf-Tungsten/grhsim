@@ -181,6 +181,26 @@ class Topology(unittest.TestCase):
             for step in ("grhsim-partition-cones", "grhsim-partition-merge", "grhsim-emit"):
                 self.assertIn("-cache-groups=2", calls[step])
                 self.assertIn("-group-cores=8", calls[step])
+            self.assertNotIn("grhsim-guide", calls)
+
+    def test_multi_ccd_bilevel_defaults(self):
+        for options, expect_bilevel in [
+                ({"sim_threads": "4x8"}, True),
+                ({"sim_threads": "8x8"}, True),
+                ({"sim_threads": "12x8"}, True),
+                ({"sim_threads": "2x8"}, False),
+                ({"sim_threads": "4x8", "backdoor": True}, False),
+                ({"sim_threads": "4x8", "logic_domain": "4state"}, False),
+                ({"sim_threads": "4x8", "generation": {"snapshot": "1"}}, False),
+                ({"sim_threads": "4x8", "generation": {"waveform": "1"}}, False)]:
+            with self.subTest(options=options), redirect_stdout(io.StringIO()):
+                session = Mock()
+                session.history.return_value = [{"success": True, "changed": False}]
+                cli["generate"](session, "dut", {"sources": []}, "out", **options)
+                calls = {call.args[0]: call.kwargs["args"] for call in session.run_pass.call_args_list}
+                self.assertEqual("grhsim-guide" in calls, expect_bilevel)
+                self.assertEqual("-gen-hier-repcut=1" in calls["grhsim-partition-merge"], expect_bilevel)
+                self.assertEqual("-gen-island-scenario-sched=1" in calls["grhsim-partition-merge"], expect_bilevel)
 
 
 if __name__ == "__main__":
