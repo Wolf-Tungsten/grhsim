@@ -252,6 +252,24 @@ class Topology(unittest.TestCase):
                 self.assertEqual("-gen-hier-repcut=1" in calls["grhsim-partition-merge"], expect_bilevel)
                 self.assertEqual("-gen-island-scenario-sched=1" in calls["grhsim-partition-merge"], expect_bilevel)
 
+    def test_static_predef_forwarding(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
+            source = Path(tmp) / "dut.sv"
+            source.write_text("module dut; endmodule\n", encoding="utf-8")
+            for layout, flags in [("4x8", []), ("4x8", ["--static-predef-l1=0", "--static-predef-l2=1"]),
+                                  ("4x8", ["--static-predef-l2=0"]), ("2x8", ["--static-predef-l1=1"])]:
+                argv = ["grhsim", "--top-module", "dut", "--threads", layout, *flags, str(source)]
+                with self.subTest(argv=argv), patch("sys.argv", argv):
+                    top, output, options, request, _ = cli["parse_args"]()
+                    session = Mock()
+                    session.history.return_value = [{"success": True, "changed": False}]
+                    cli["generate"](session, top, request, output, **options)
+                    forwarded = [(call.args[0], arg) for call in session.run_pass.call_args_list
+                                 for arg in call.kwargs["args"] if arg.startswith("-gen-static-predef-")]
+                    expected = [("grhsim-partition-merge", "-gen-" + flag[2:]) for flag in flags]
+                    self.assertEqual(forwarded, expected if layout == "4x8" else [])
+
     def test_portable_scenarios(self):
         import tempfile
         with tempfile.TemporaryDirectory() as tmp, redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):

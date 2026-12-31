@@ -161,7 +161,7 @@ def argument_parser(version_text=None):
         prog="grhsim", allow_abbrev=False, description=__doc__,
         usage="%(prog)s [--cc] [--incr] [--trace-fst | --trace-all | --trace-match GLOB] [--coverage] "
               "[--snapshot] [--backdoor] [--emit-state-trace] [--state-trace PATH[:WEIGHT]] "
-              "[--portable-scenarios N] [--export-warmstart-meta DIR] [--warmstart-islands PATH] [--warmstart-profile PATH] "
+              "[--portable-scenarios N] [--static-predef-l1 {0,1}] [--static-predef-l2 {0,1}] [--export-warmstart-meta DIR] [--warmstart-islands PATH] [--warmstart-profile PATH] "
               "[--threads N|GxC] [--threads-dpi {none,all}] --top-module TOP "
               "[--Mdir DIR] [input options] FILE ...\n"
               "       %(prog)s warmstart-profile --dag DAG.json --runtime CAL.json[:W] -o PROFILE.tsv\n"
@@ -219,6 +219,10 @@ AI agent instructions (read the GRHSIM skill):
                         help="number of phases to evaluate per --state-trace (1..65536, default: 1024)")
     parser.add_argument("--state-trace-cold-floor", type=float, default=None, metavar="F",
                         help="cold-node static weight floor for --state-trace (0.0..1.0, default: 0.02)")
+    parser.add_argument("--static-predef-l1", choices=("0", "1"), default=None,
+                        help="enable structural costs and refinement in zero-trace hierarchical placement")
+    parser.add_argument("--static-predef-l2", choices=("0", "1"), default=None,
+                        help="request structural activity estimation (requires layer 1, currently reserved)")
     parser.add_argument("--export-warmstart-meta", type=Path, default=None, metavar="DIR",
                         help="export island-assign.tsv and warmstart-dag.json for hierarchical State-Cut warm-start")
     parser.add_argument("--warmstart-islands", type=Path, default=None, metavar="PATH",
@@ -392,6 +396,10 @@ def parse_args():
             parser.error("--state-trace-cold-floor requires --state-trace")
         if not 0.0 <= args.state_trace_cold_floor <= 1.0:
             parser.error("--state-trace-cold-floor must be in [0.0, 1.0]")
+    if args.static_predef_l1 is not None:
+        generation["static-predef-l1"] = args.static_predef_l1
+    if args.static_predef_l2 is not None:
+        generation["static-predef-l2"] = args.static_predef_l2
     if args.export_warmstart_meta is not None:
         meta_dir = args.export_warmstart_meta.resolve()
         meta_dir.mkdir(parents=True, exist_ok=True)
@@ -603,6 +611,7 @@ def generate(session, top, request, output, reconstruct=None, *, backdoor=False,
             "-gen-w13-tree-split=4",
             "-gen-island-scenario-sched=1",
             *arguments(
+                "static-predef-l1", "static-predef-l2",
                 "save-island-assign",
                 "warmstart-islands",
                 "warmstart-profile",
