@@ -162,7 +162,6 @@ def argument_parser(version_text=None):
         usage="%(prog)s [--cc] [--incr] [--trace-fst | --trace-all | --trace-match GLOB] [--coverage] "
               "[--snapshot] [--backdoor] [--emit-state-trace] [--state-trace PATH[:WEIGHT]] "
               "[--portable-scenarios N] [--static-predef-l1 {0,1}] [--static-predef-l2 {0,1}] "
-              "[--static-predef-w2-activity {0,1}] [--static-predef-w2-refine {0,1}] [--static-predef-w2-split {0,1}] "
               "[--export-warmstart-meta DIR] [--warmstart-islands PATH] [--warmstart-profile PATH] "
               "[--threads N|GxC] [--threads-dpi {none,all}] --top-module TOP "
               "[--Mdir DIR] [input options] FILE ...\n"
@@ -224,11 +223,7 @@ AI agent instructions (read the GRHSIM skill):
     parser.add_argument("--static-predef-l1", choices=("0", "1"), default=None,
                         help="enable structural costs and refinement in zero-trace hierarchical placement")
     parser.add_argument("--static-predef-l2", choices=("0", "1"), default=None,
-                        help="request structural activity estimation (requires layer 1)")
-    for stage in ("activity", "refine", "split"):
-        parser.add_argument(f"--static-predef-w2-{stage}", choices=("0", "1"), default=None,
-                            help=f"enable Wave-2 {stage} for zero-trace hierarchical L1 + L2 "
-                                 f"(default {int(stage == 'split')})")
+                        help="enable structural activity estimation and live-first refinement (requires layer 1)")
     parser.add_argument("--export-warmstart-meta", type=Path, default=None, metavar="DIR",
                         help="export island-assign.tsv and warmstart-dag.json for hierarchical State-Cut warm-start")
     parser.add_argument("--warmstart-islands", type=Path, default=None, metavar="PATH",
@@ -406,10 +401,6 @@ def parse_args():
         generation["static-predef-l1"] = args.static_predef_l1
     if args.static_predef_l2 is not None:
         generation["static-predef-l2"] = args.static_predef_l2
-    for stage in ("activity", "refine", "split"):
-        value = getattr(args, f"static_predef_w2_{stage}")
-        if value is not None:
-            generation[f"static-predef-w2-{stage}"] = value
     if args.export_warmstart_meta is not None:
         meta_dir = args.export_warmstart_meta.resolve()
         meta_dir.mkdir(parents=True, exist_ok=True)
@@ -622,7 +613,6 @@ def generate(session, top, request, output, reconstruct=None, *, backdoor=False,
             "-gen-island-scenario-sched=1",
             *arguments(
                 "static-predef-l1", "static-predef-l2",
-                "static-predef-w2-activity", "static-predef-w2-refine", "static-predef-w2-split",
                 "save-island-assign",
                 "warmstart-islands",
                 "warmstart-profile",
