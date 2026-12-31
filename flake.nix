@@ -18,7 +18,7 @@
             owner = "Wolf-Tungsten";
             repo = "wolvrix";
             rev = "172a11dd6e5372dab577e599024b0cec076d0c45";
-            hash = "sha256-Qk0rUqETSUjn2wSiETkDxCz/A/I1jwmFQ3v4Z+0vMuQ=";
+            hash = "sha256-06cPhZWn0BE1nstLjk0cY0TCBrVl2UpBzbhmAxg1Bds=";
           };
           slang = pkgs.fetchFromGitHub {
             owner = "Wolf-Tungsten";
