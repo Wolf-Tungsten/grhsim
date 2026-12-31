@@ -222,7 +222,7 @@ AI agent instructions (read the GRHSIM skill):
     parser.add_argument("--static-predef-l1", choices=("0", "1"), default=None,
                         help="enable structural costs and refinement in zero-trace hierarchical placement")
     parser.add_argument("--static-predef-l2", choices=("0", "1"), default=None,
-                        help="request structural activity estimation (requires layer 1, currently reserved)")
+                        help="request structural activity estimation (requires layer 1)")
     parser.add_argument("--export-warmstart-meta", type=Path, default=None, metavar="DIR",
                         help="export island-assign.tsv and warmstart-dag.json for hierarchical State-Cut warm-start")
     parser.add_argument("--warmstart-islands", type=Path, default=None, metavar="PATH",
