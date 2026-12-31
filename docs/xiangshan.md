@@ -135,6 +135,22 @@ pages and for replay time with the selected waveform scope.
 
 ### Kunminghu V3 with a layered DiffTest Gateway
 
+At XiangShan `f1ed07acef`, the generated `SimTop` declares
+`enablelayer Verification.Debug.DiffTest` and reads the gateway's step
+signal. Select that path alongside assertions to leave the separate Perf
+layer disabled. With matching `SimTop.fir` and DPI sources already generated,
+run this command from `$NOOP_HOME`.
+
+```sh
+make -C difftest grhsim-gen-cpp GRHSIM=1 CHISEL_TARGET=chirrtl \
+    GRHSIM_FIRRTL_LAYERS='Verification.Assert Verification.Debug.DiffTest' \
+    EMU_TRACE=fst EMU_THREADS=8 NUM_CORES=1
+```
+
+Modules that only forward probes for an optional layer do not require
+that layer. Check the `enablelayer` declarations in your generated FIRRTL
+when choosing paths for other revisions.
+
 The following workaround is specific to older revisions of XiangShan
 PR #7260, not the V3 checkout above. The PR puts the DiffTest Gateway
 and performance logging in separate layers. Its `SimTop` requires

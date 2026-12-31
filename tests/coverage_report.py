@@ -69,6 +69,67 @@ class ReportTest(unittest.TestCase):
         self.report("--annotate", "higher", "--annotate-min", "2")
         self.assertIn("%1 ", (self.root / "higher/Full_annotated.v").read_text())
 
+    def test_statement_columns(self):
+        self.save(self.records + [
+            (7, "line", "Core.sv:2:8", "-", "u0", "-", "-", 0),
+            (8, "line", "Core.sv:2:8", "-", "u1", "-", "-", 0),
+            (9, "continuous", "Core.sv:1:8", "-", "u1", "-", "-", 5),
+        ])
+        text = self.report("--json", "out.json", "--html", "html", "--annotate", "miss",
+                           "--lcov", "out.info", "--merge", "all.dat", "--missing")
+        self.assertIn("miss Core.sv 2 8", text)
+        report = json.loads((self.root / "out.json").read_text())
+        self.assertEqual(report["summary"]["lines"], {"covered": 2, "total": 3})
+        core = report["files"][0]
+        self.assertEqual(core["line_hits"], {"2": 4})
+        self.assertEqual(core["uncovered_lines"], [2])
+        self.assertEqual(core["line_points"], [
+            {"line": 2, "column": 1, "hits": 4, "covered": True},
+            {"line": 2, "column": 8, "hits": 0, "covered": False},
+        ])
+        self.assertIn("DA:2,0", (self.root / "out.info").read_text())
+        self.assertIn("line col 8: 0", (self.root / "miss/Core_annotated.sv").read_text())
+        self.assertIn(">1/2</td>", (self.root / "html/source-1.html").read_text())
+        self.assertIn("3/4  75.00%", self.report("--include-continuous", "all.dat"))
+
+    def test_continuous_only(self):
+        self.save([(0, "continuous", "Core.sv:1:1", "-", "u", "-", "-", 2)])
+        self.assertIn("0/0  n/a", self.report("--json", "out.json", "--html", "html"))
+        self.assertIn("1/1  100.00%", self.report("--include-continuous"))
+        self.report("--json", "Core.sv", fail=True)
+
+    def test_toggle_and_condition(self):
+        rows = self.records + [
+            (7, "toggle", "Core.sv:1:2", "q[128]:0->1", "u", "-", "-", 2),
+            (8, "toggle", "Core.sv:1:2", "q[128]:1->0", "u", "-", "-", 0),
+            (9, "condition", "Core.sv:2:5", "true", "u", "-", "-", 1),
+            (10, "condition", "Core.sv:2:5", "false", "u", "-", "-", 3),
+        ]
+        self.save(rows)
+        self.save(rows, self.root / "other.dat")
+        output = self.report("--html", "web", "--json", "out.json", "--annotate", "miss",
+                             "--merge", "merged.dat", "--missing", "--annotate-min", "3", "other.dat")
+        self.assertIn("q[128]:1->0", output)
+        data = json.loads((self.root / "out.json").read_text())
+        for name in ("toggles", "conditions"):
+            self.assertEqual(data["summary"][name], {"covered": 1, "total": 2})
+        self.assertEqual(data["summary"]["branches"], {"covered": 1, "total": 4})
+        self.assertEqual(data["files"][0]["toggles"][0]["hits"], 4)
+        self.assertIn("q[128]:0-&gt;1", (self.root / "web/source-1.html").read_text())
+        self.assertIn("condition col 5", (self.root / "miss/Core_annotated.sv").read_text())
+
+    def test_condition_patterns(self):
+        rows = [(7, "condition", "Core.sv:2:5", "001", "u", "-", "-", 0),
+                (8, "condition", "Core.sv:2:5", "010", "u", "-", "-", 2)]
+        self.save(rows)
+        self.report("--json", "out.json", "--html", "web")
+        data = json.loads((self.root / "out.json").read_text())
+        self.assertEqual(data["summary"]["conditions"], {"covered": 1, "total": 2})
+        self.assertEqual({r["arm"] for r in data["files"][0]["conditions"]}, {"001", "010"})
+        for arm in ("", "-", "--", "01x", "2"):
+            self.save([(7, "condition", "Core.sv:2:5", arm, "u", "-", "-", 0)])
+            self.assertIn("invalid", self.report(fail=True))
+
     def test_merge_and_machine(self):
         rows = self.records + [
             (7, "fsm", "-", "-", "u.phase", 0, "-", 1),

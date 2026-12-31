@@ -75,6 +75,18 @@ example-debug:
 test-topology:
 	"$(PYTHON)" tests/topology.py
 
+.PHONY: test-incr
+test-incr:
+	"$(PYTHON)" -I tests/incremental.py "$(GRHSIM_BIN)"
+
+.PHONY: test-incr-model
+test-incr-model:
+	test -n "$(INCR_MODEL)"
+	$(MAKE) -C "$(INCR_MODEL)" CPPFLAGS="$$($(GRHSIM_BIN) --cflags)"
+	$(CXX) -std=c++20 -I"$(INCR_MODEL)" $$($(GRHSIM_BIN) --cflags) tests/incremental.cpp \
+		"$(INCR_MODEL)/libgrhsim_Top.a" $$($(GRHSIM_BIN) --ldflags) -o "$(INCR_MODEL)/sim"
+	cd "$(INCR_MODEL)" && ./sim
+
 TRACE_TEST_DIR ?= build/trace
 TRACE_TEST_PCH ?= 1
 .PHONY: test-trace test-trace-hierarchy
@@ -124,6 +136,16 @@ test-inline:
 	! $(GRHSIM_BIN) --cc --top-module SideEffect --Mdir "$(INLINE_DIR)/side" tests/inline/SideEffect.sv > "$(INLINE_DIR)/side.log" 2>&1
 	grep -F 'local blocking assignments' "$(INLINE_DIR)/side.log"
 
+FULL_RESET_DIR ?= build/full-reset
+.PHONY: test-full-reset
+test-full-reset:
+	$(GRHSIM_BIN) --cc --top-module FullReset --Mdir "$(FULL_RESET_DIR)" tests/full-reset/FullReset.fir tests/full-reset/ExtPass.sv
+	$(MAKE) -C "$(FULL_RESET_DIR)"
+	$(CXX) -std=c++20 -I"$(FULL_RESET_DIR)" tests/full-reset/tb.cpp "$(FULL_RESET_DIR)/libgrhsim_FullReset.a" -o "$(FULL_RESET_DIR)/sim"
+	"$(FULL_RESET_DIR)/sim"
+	! $(GRHSIM_BIN) --cc --top-module Conflict --Mdir "$(FULL_RESET_DIR)/conflict" tests/full-reset/Conflict.fir > "$(FULL_RESET_DIR)/conflict.log" 2>&1
+	grep -F 'both synchronous and asynchronous full-reset domains' "$(FULL_RESET_DIR)/conflict.log"
+
 PLUSARGS_DIR ?= build/plusargs
 .PHONY: test-plusargs
 test-plusargs:
@@ -135,6 +157,15 @@ test-plusargs:
 		"$(PLUSARGS_DIR)/libgrhsim_Args.a" "$(PLUSARGS_DIR)/fir/libgrhsim_ArgsFir.a" -o "$(PLUSARGS_DIR)/sim"
 	"$(PLUSARGS_DIR)/sim" ignored +verbose_extra +limit=43 +limit=98 +mask=fF3a +step=-7 \
 		+binary=10_01 +octal=175 +word=abc +wide=11000000000000000 +rate=1.25 +path=dir/data
+
+HIER_FORMAT_DIR ?= build/hier-format
+.PHONY: test-hier-format
+test-hier-format:
+	$(GRHSIM_BIN) --cc --top-module HierFormat --Mdir "$(HIER_FORMAT_DIR)" tests/hier-format/HierFormat.sv
+	$(MAKE) -C "$(HIER_FORMAT_DIR)"
+	$(CXX) -std=c++20 -I"$(HIER_FORMAT_DIR)" tests/hier-format/tb.cpp \
+		"$(HIER_FORMAT_DIR)/libgrhsim_HierFormat.a" -o "$(HIER_FORMAT_DIR)/sim"
+	"$(HIER_FORMAT_DIR)/sim"
 
 ASSERT_TEST_DIR ?= build/assertions
 .PHONY: test-assertions
@@ -160,6 +191,26 @@ test-large-memory:
 	"$(LARGE_MEM_DIR)/sim"
 
 COVERAGE_TEST_DIR ?= build/coverage-tests
+.PHONY: test-coverage-conditions
+test-coverage-conditions:
+	$(GRHSIM_BIN) --top-module Conditions --Mdir "$(COVERAGE_TEST_DIR)/sv" \
+		--coverage-line --coverage-condition tests/coverage/Conditions.sv
+	$(MAKE) -C "$(COVERAGE_TEST_DIR)/sv"
+	$(CXX) -std=c++20 -I"$(COVERAGE_TEST_DIR)/sv" tests/coverage/conditions.cpp \
+		"$(COVERAGE_TEST_DIR)/sv/libgrhsim_Conditions.a" -o "$(COVERAGE_TEST_DIR)/conditions"
+	cd "$(COVERAGE_TEST_DIR)" && ./conditions
+	$(GRHSIM_COVERAGE_BIN) --json "$(COVERAGE_TEST_DIR)/conditions.json" "$(COVERAGE_TEST_DIR)/conditions.dat"
+
+.PHONY: test-coverage-model
+test-coverage-model: test-coverage-conditions
+	$(GRHSIM_BIN) --top-module CoverageProbe --Mdir "$(COVERAGE_TEST_DIR)/model" \
+		--coverage-toggle --coverage-condition tests/coverage/Probe.fir
+	$(MAKE) -C "$(COVERAGE_TEST_DIR)/model"
+	$(CXX) -std=c++20 -I"$(COVERAGE_TEST_DIR)/model" tests/coverage/probe.cpp \
+		"$(COVERAGE_TEST_DIR)/model/libgrhsim_CoverageProbe.a" -o "$(COVERAGE_TEST_DIR)/probe"
+	cd "$(COVERAGE_TEST_DIR)" && ./probe
+	$(GRHSIM_COVERAGE_BIN) --json "$(COVERAGE_TEST_DIR)/coverage.json" "$(COVERAGE_TEST_DIR)/coverage.dat"
+
 .PHONY: test-coverage
 test-coverage:
 	@mkdir -p "$(COVERAGE_TEST_DIR)"

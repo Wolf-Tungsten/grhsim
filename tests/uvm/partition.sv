@@ -32,6 +32,8 @@ module partition #(parameter int W = 16);
         payload = 'hff00;
         #6;
         if (result !== 8'hfa || response !== 'hed34) $fatal(1, "first sample");
+        if (bench.active_lane[0].dut.result !== result || dut.result !== response)
+            $fatal(1, "XMR instance isolation");
         data = 8'h5a;
         payload = 'h1234;
         #10;

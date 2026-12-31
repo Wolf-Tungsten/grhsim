@@ -1,4 +1,9 @@
+module format_child(input bit clk);
+    always @(posedge clk) $display("child scope %m");
+endmodule
+
 module format_rtl(input bit clk, input logic [7:0] d, output logic [7:0] q);
+    format_child dut(.clk(clk));
     string label_text, pattern;
     always_comb label_text = $sformatf("data=%0d", d);
     always_comb pattern = d == 3 ? string'("dec=%0d") : string'("hex=%0h");

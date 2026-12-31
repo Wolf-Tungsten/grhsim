@@ -4,14 +4,17 @@ GRHSIM uses [Wolvrix](https://github.com/Wolf-Tungsten/wolvrix) to turn
 mixed FIRRTL, SystemVerilog and Verilog designs into C++20 models. Two-state
 simulation remains the default.
 
-**What's new in v0.7.3**
+**What's new in v0.9.1**
 
-- Pass [runtime plusargs](docs/model.md#runtime-plusargs) to `--cc` models
-  using `$test$plusargs` and `$value$plusargs` without regenerating the model.
-- Read more [inline SystemVerilog](docs/model.md#firrtl-with-inline-sv)
-  directly from FIRRTL, including guarded files and simple automatic functions.
-- Reduce FIRRTL generation memory and compile large models faster with
-  automatic Clang precompiled headers and cost-based source grouping.
+- Fix C++ compilation when a packed SystemVerilog array is written to a scalar
+  register of the same width. The generated code packs each element's logical
+  bits, including writes that cross a 64-bit boundary.
+- Keep generated C++ braces balanced when moving a shared condition outside
+  a loop, even if a blank line precedes the condition.
+
+Thanks to @gmlayer0 for the fixes and regression tests in
+[GRHSIM #8](https://github.com/Wolf-Tungsten/grhsim/pull/8) and
+[Wolvrix #9](https://github.com/Wolf-Tungsten/wolvrix/pull/9).
 
 [1. Install](#1-install) · [2. Quick start](#2-quick-start) · [3. User Guide](#3-user-guide) · [4. Performance](#4-performance)
 
@@ -30,10 +33,10 @@ Choose one installation method.
 Download a wheel from [GitHub Releases](https://github.com/Wolf-Tungsten/grhsim/releases/latest).
 The wheel targets CPython 3.10 on x86-64 Linux with glibc 2.35 or newer.
 We test on Ubuntu 22.04 with Clang 22.1.8, GNU Make and `zlib1g-dev`.
-To install the downloaded v0.7.3 wheel, run:
+To install the downloaded v0.9.1 wheel, run:
 
 ```sh
-python3 -m pip install ./grhsim-0.7.3-cp310-cp310-manylinux_2_35_x86_64.whl
+python3 -m pip install ./grhsim-0.9.1-cp310-cp310-manylinux_2_35_x86_64.whl
 grhsim --version
 grhsim-coverage --help
 ```
@@ -202,6 +205,30 @@ Passing both files together lets GRHSIM resolve the external `Adder`.
 `--Mdir` selects the directory for the generated header, sources and
 Makefile. The second command builds `libgrhsim_Accumulator.a`.
 
+For repeated generation, add `--incr` to the first and subsequent
+`--cc` invocations with the same `--Mdir`. This stores **copies of the
+input sources** and private binary checkpoints in `--Mdir/.grhsim-incr/`.
+Allow extra disk space for the previous and pending snapshots. Use one
+writer per output directory. Do not share snapshots with untrusted users.
+Delete the snapshot directory to start fresh.
+
+If all inputs, options, tools and generated files are unchanged, GRHSIM
+can skip generation. Library searches and indirect dependencies require
+frontend resolution first. `--simplify-stats` always runs generation.
+
+With one FIRRTL file (optionally alongside SV), an edit can reuse unchanged
+interface summaries and eligible two-state graphs of any size. GRHSIM
+replays inferred widths only for matching inputs, resolves resets again
+and checks final module and direct child signatures before restoring
+graphs from `modules.pack`. It relinks external implementations on every
+frontend run. Private two-state models also retain local simplifications.
+A missing or damaged pack triggers fresh lowering.
+For eligible models, the first global common-subexpression pass also checks
+previous matches against the new flattened graph. A mismatch falls back to
+normal lookup. These are generation optimizations, not a guarantee of
+identical C++ layout or an incremental C++ build. Use the same model build
+command as before.
+
 For large models, use `make -C build/example -j8` to set a compiler job
 limit. The default model target treats a bare `-j` without a jobserver
 as `-j$(nproc)` (four jobs if `nproc` is unavailable). An explicit job
@@ -272,7 +299,7 @@ grhsim-coverage --help
 | [Four-state simulation](docs/four-state.md) | X/Z port encoding, guarded evaluation and [SVVM initialization](docs/four-state.md#initialize-four-state-storage-with-svvm) |
 | [Backdoor state access](docs/backdoor.md) | Find registers, read and write state, sample multiple signals, handle wide arrays |
 | [Record waveforms](docs/waveform.md) | FST levels, signal filters, capture windows |
-| [Measure coverage](docs/coverage.md) | Line, branch and FSM counters, [JSON for review](docs/coverage.md#review-uncovered-lines-in-json), HTML and annotated RTL |
+| [Measure coverage](docs/coverage.md) | Line, branch, condition, toggle and FSM counters, [JSON for review](docs/coverage.md#review-uncovered-lines-in-json), HTML and annotated RTL |
 | [Run XiangShan with DiffTest](docs/xiangshan.md) | FIRRTL + SV, [split SV](docs/xiangshan.md#xiangshan-systemverilog), CoreMark and checkpoints |
 | [GRHSIM skill for AI agents](skills/grhsim/SKILL.md) | Generate, run and debug a model, review coverage |
 

@@ -75,10 +75,15 @@ def notes(tag, wheel, wolvrix):
 
 ### What's new in {tag}
 
-- Supply [runtime plusargs](https://github.com/{REPO}/blob/{tag}/docs/model.md#runtime-plusargs) to `--cc` models that use `$test$plusargs` and `$value$plusargs`. Change simulation arguments without rebuilding.
-- Read more [inline SystemVerilog](https://github.com/{REPO}/blob/{tag}/docs/model.md#firrtl-with-inline-sv) directly from FIRRTL, including guarded files and simple automatic functions.
-- Reduce peak memory during FIRRTL generation by sharing annotations, releasing syntax trees earlier and pruning unused nodes in eligible models.
-- Group generated C++ sources by estimated compile cost. Large models use Clang precompiled headers by default; set `GRHSIM_MODEL_PCH=0` in the generated Makefile invocation to opt out.
+- Fix C++ compilation when a packed SystemVerilog array is written to a scalar
+  register of the same width. The generated code packs each element's logical
+  bits, including writes that cross a 64-bit boundary.
+- Keep generated C++ braces balanced when moving a shared condition outside
+  a loop, even if a blank line precedes the condition.
+
+Thanks to @gmlayer0 for the fixes and regression tests in
+[GRHSIM #8](https://github.com/Wolf-Tungsten/grhsim/pull/8) and
+[Wolvrix #9](https://github.com/Wolf-Tungsten/wolvrix/pull/9).
 
 ### Simulation modes
 

@@ -1,4 +1,4 @@
-# Measuring line, branch and FSM coverage
+# Measuring RTL coverage
 
 [GRHSIM](../README.md) · [Waveforms](waveform.md) · [XiangShan setup](xiangshan.md)
 
@@ -21,8 +21,10 @@ grhsim-coverage --missing --expect-arc value=0,3 --expect-arc value=3,6 \
 ```
 
 ```text
-lines        5/5  100.00%
+lines        4/4  100.00%
 branches     0/0  n/a
+toggles      21/100  21.00%
+  ... 79 missed toggle directions omitted ...
 states       3/4  75.00%
   miss value 9
 target arcs  2/3  66.67%
@@ -33,15 +35,15 @@ observed 2 distinct state changes
 The [testbench](../example/debug.cpp) samples the accumulator six times.
 The register holds 0, 0, 0, 3, 3 and 6. The [waveform](waveform.md#try-the-accumulator)
 shows the adder producing 9 on the last sample, one rising edge before
-the register would store it. All five executable lines ran. This design
+the register would store it. All four FIRRTL connections ran. The SV adder uses a continuous assignment. This design
 has no reported branch arms, so branch coverage is `n/a`.
 
 ## Select points at generation time
 
 | Generator option | Selection |
 | --- | --- |
-| `--coverage` | Line, branch and finite-state machine (FSM) coverage |
-| `--coverage-line`, `--coverage-branch`, `--coverage-fsm` | Any combination of individual kinds |
+| `--coverage` | Line, branch, condition, toggle and finite-state machine (FSM) coverage |
+| `--coverage-line`, `--coverage-branch`, `--coverage-fsm`, `--coverage-condition`, `--coverage-toggle` | Any combination of individual kinds |
 | `--coverage-module 'Core*'` | Restrict automatic discovery to matching module definitions. Repeat for more modules |
 | `--fsm u_core.phase=0,1,2,3` | Enable FSM coverage and declare the expected state values for this register |
 
@@ -105,16 +107,72 @@ grhsim-coverage --missing --expect-arc value=6,9 build/cov/run.dat
 
 | Metric | What counts as a hit |
 | --- | --- |
-| Line | Any executable site on that source line ran in any instance. Hits are summed across sites and instances |
+| Line | One executable statement at a source file, line and column. Hits are summed across instances and unrolled copies of that statement |
 | Branch | A particular arm ran at a given site and instance. Examples include SV `if`, `case` and conditional expressions, and FIRRTL `when` and `mux` |
+| Condition | An active expression matched a tracked input combination or selector outcome |
+| Toggle | One bit of a named signal made a transition in the specified direction between consecutive settled evaluations |
 | State | The register had the declared value after evaluation |
 | Target arc | Two consecutive samples changed from the specified start state to the specified end state |
+
+For example, the source line `if (a) q = b;` contributes two points.
+If the decision runs four times with `a` always zero, the report shows
+`1/2` for this line. An explicit null statement such as `default: ;` has
+a point. An empty block, an uninitialized declaration and a loop variable
+declared in a `for` header have no separate points. The loop header itself
+has one point. FIRRTL retains its existing statement selection.
+
+SV continuous assignments and initialized nets are recorded separately.
+Use `grhsim-coverage --include-continuous` to add them to the denominator.
+An assignment-only module can therefore show `0/0` by default. Rebuild
+older models to distinguish continuous assignments from procedural ones.
+
+For an initial block folded during import, the observer records the
+startup path through sequential statements and simple `if` branches at
+the first evaluation. More complex folded constructs such as loops and
+case statements are opaque here. Their bodies have no separate probes.
+This is the initialization selected at import, not a time-zero event trace.
 
 Clocked statements use pre-update predicates at detected edges. A
 state-dependent edge detector also samples the settled boundary.
 Combinational conditions and FIRRTL dataflow are sampled once per
 completed evaluation. A half-cycle driver can therefore count two hits
 per cycle. These samples do not capture intermediate glitches.
+
+Condition patterns list the input values in source order. AND tracks all
+ones and each single zero. OR tracks all zeros and each single one.
+For example, `if (a && b)` has two branch arms and three condition
+patterns. Samples `00`, `10`, `11` hit both branches but only `10` and
+`11` of the three patterns. Only `01` covers the remaining point.
+The observer uses already lowered signals and never re-executes source
+functions. The parent path and event still gate the entire expression.
+
+Consecutive identical operators form one group. XOR and XNOR enumerate
+all binary patterns up to ten inputs per group. Longer chains retain
+nested groups to bound the table size. A fixed input is shown as `-`,
+as in `0-` and `1-` for `a && 1'b1`. A controlling constant eliminates
+the group. Mixed operators also have their own subexpression points.
+For example, `(a || b) && c` tracks the OR inputs and separately pairs
+the OR result with `c`. This metric does not test MC/DC independence.
+
+SV instrumentation covers logical operators, single-bit bitwise operators,
+comparisons and ternary selectors in supported assignments and decisions.
+A ternary expression samples only the selected arm. Comparisons and
+selectors use `true` and `false`. A plain `if (a)` or a case item contributes
+branch arms only. FIRRTL applies the same patterns to one-bit AND, OR and
+XOR predicates of `when` and `mux`, and tracks mux selector outcomes.
+Regenerate the model and coverage baseline when changing instrumentation.
+The reader accepts older true/false term reports, but their denominators
+are different.
+
+Each packed signal contributes two toggle points per bit, including
+unchanged bits. The arm `state[128]:0->1` denotes a rise at offset 128
+from the least significant bit. The first evaluation after startup, reset
+of the coverage counters or resynchronization establishes a baseline.
+For example, samples `1, 1, 0, 1` produce one fall and one rise.
+The observer tracks named packed ports and internal signals in the
+two-state model. Unpacked memories are excluded. Use `--coverage-module`
+to limit report size for wide designs. Generated ordinary SVVM wrapper
+ports are excluded.
 
 Automatic FSM candidates include SV enums and constant case labels,
 and FIRRTL registers compared with multiple constants. Review the
@@ -145,15 +203,18 @@ who have access to that design.
 
 | Option | Output |
 | --- | --- |
+| `--include-continuous` | Include continuous assignments and net initializers in line coverage. The merged raw data always retains them. |
 | `--annotate DIR` | Line-aligned `*_annotated.sv` or `*_annotated.v` listings for files with missed or unavailable points. Also supports SV and Verilog headers |
 | `--annotate-all` | Include fully covered files in the listings. Use with `--annotate` |
-| `--annotate-min N` | Require at least N hits for a covered line or branch arm. Defaults to 1. Raw counts and FSM targets stay unchanged |
+| `--annotate-min N` | Require at least N hits for a line, branch arm, condition outcome or toggle direction. Defaults to 1. Raw counts and FSM targets stay unchanged |
 | `--html DIR` | Index, source pages for all measured files, state visits, observed and requested transitions, and unavailable points |
 
 Use a separate output directory per report. Text listings are for
 inspection only. They preserve source line numbers. A blank margin
 means no line counter, a number gives the hit count, and a `%` prefix
-marks a count below the threshold. Branch details follow the source
+marks a count below the threshold. For multiple points on one line, the
+margin shows the minimum count and the listing gives each column's hits.
+HTML shows covered/total for that line. Branch details follow the source
 on the same line. The HTML index links to missed lines and arms.
 Files larger than 8 MiB show only measured locations in HTML, with
 their original line numbers.
@@ -190,10 +251,12 @@ The UTF-8 report uses `schema_version: 1`. Counts are summed across
 
 | Field | Interpretation |
 | --- | --- |
-| `summary` | `covered` and `total` for lines, branches, states and target arcs. A zero total means no points in that category. |
+| `summary` | `covered` and `total` for lines, branches, conditions, toggles, states and target arcs. A zero total means no points in that category. |
+| `files[].conditions[]`, `files[].toggles[]` | Site, line, column, instance, arm, hits and `covered`. The arm identifies the input pattern, Boolean result or bit and transition direction. |
 | `files[].path` | Original source path, including FIRRTL files. No source text is embedded. |
+| `files[].line_points[]` | One row per line and column with aggregated `hits` and `covered`. These points determine `summary.lines`. |
 | `files[].line_hits` | One-based line numbers as string keys, with hit counts summed over all sites and instances. Absent lines have no measurable line counter. |
-| `files[].uncovered_lines` | Sorted integer line numbers with fewer than `minimum_hits` hits. Branch misses are tracked separately. |
+| `files[].uncovered_lines` | Sorted integer line numbers with at least one point below `minimum_hits`. Branch misses are tracked separately. |
 | `files[].branches[]` | Site, line, column, instance, arm, hits and `covered`. The observed `probability` ranges from 0 to 1 and is `null` when no arm ran at that location and instance. |
 | `states`, `unexpected_states` | Visits by instance and state value. Only declared states enter the denominator. |
 | `observed_arcs`, `target_arcs` | Changes by instance, `from`, `to` and hits. Repeat `--expect-arc` at export to include required transitions with zero hits. States and arcs always require one hit. |
@@ -210,13 +273,15 @@ grhsim-coverage --merge combined.dat --lcov combined.info --html combined-html r
 grhsim-coverage --missing combined.dat
 ```
 
-LCOV contains line and branch records. Keep the TSV for instance names,
-state visits, transitions and reconstruction gaps. Its columns are
+LCOV writes one `DA` count per physical line using its least-hit point,
+so a missed statement stays visible. Keep the TSV for instance names,
+condition outcomes, toggle directions, state visits, transitions and reconstruction gaps. Its columns are
 `site`, `kind`, `source`, `arm`, `instance`, `from`, `to` and `hits`.
 Source locations refer to the ingested SV or FIRRTL file, line and column.
 
 | Example TSV fields | Meaning |
 | --- | --- |
+| `kind=continuous` | SV net initializer or continuous assignment |
 | `kind=fsm`, `from=6`, `to=-` | Visits to declared state 6 |
 | `kind=fsm`, `from=6`, `to=9` | Observed changes from 6 to 9 |
 | `kind=fsm`, `from=12`, `to=?` | Visits to an unexpected state 12 |

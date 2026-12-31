@@ -27,8 +27,8 @@ def wrapper(top, dut, probes):
         direction = "output logic" if port["output"] else "input wire"
         signed = " signed" if port["signed"] else ""
         ports.append(f"    {direction}{signed} [{port['width']-1}:0] {port['field']}")
-    for i in range(len(probes)):
-        ports.append(f"    output wire [63:0] svvmProbe{i}")
+    for i, width in enumerate(probes.values()):
+        ports.append(f"    output wire [{width-1}:0] svvmProbe{i}")
     header = f"module {top}(\n" + ",\n".join(ports) + "\n);\n"
     if "flat_body" in dut:
         body = "".join(f"    logic {identifier(field)};\n" for field in dut.get("storage", {}).values())
@@ -69,28 +69,57 @@ def wrapper(top, dut, probes):
     return header + body + "\nendmodule\n"
 
 
-def hdl_adapter(top, dut, model, probes):
+def hdl_adapter(top, dut, model, probes, explicit):
     import csv
     prefix = top + "."
     entries = {}
     with (model / "backdoor-index.tsv").open() as stream:
         for row in csv.DictReader(stream, delimiter="\t"):
             if (row["value_kind"] != "logic" or row["shape"] != "[]" or
-                    int(row["value_width"]) > 64 or not row["path"].startswith(prefix)):
+                    not row["path"].startswith(prefix)):
                 continue
             name = row["path"][len(prefix):]
             if name in entries:
                 raise ValueError(f"ambiguous backdoor register {name}")
             entries[name] = int(row["state_id"]), int(row["value_width"])
     lines = []
-    for path in probes:
+    for path in explicit:
         signal = dut.get("storage", {}).get(path, path)
-        if signal not in entries:
+        if signal not in entries or entries[signal][1] > 64:
             raise ValueError(f"not a retained scalar register up to 64 bits: {path}")
         state, width = entries[signal]
         full = dut["path"] + "." + path.removeprefix("" if "flat_body" in dut else "dut.")
         lines.append(f"    if (name == {json.dumps(full)}) return access({state}, {width});")
-    return """
+    cases = []
+    for i, (path, width) in enumerate(probes.items()):
+        signal = dut.get("storage", {}).get(path, path)
+        if signal in entries:
+            state, bits = entries[signal]
+            if bits != width:
+                raise ValueError(f"XMR width mismatch: {path}")
+            action = f"""return (write ? dut.backdoor_write_logic({state}, words)
+                          : dut.backdoor_read_logic({state}, words)) == Dut::BackdoorStatus::ok;"""
+        else:
+            field = f"dut.svvmProbe{i}"
+            read = (f"*data = {field};" if width <= 64 else
+                    f"static_assert(sizeof({field}) == {(width+63)//64} * sizeof(*data));\n"
+                    f"        std::memcpy(data, &{field}, sizeof({field}));")
+            action = f"if (write) return false;\n        {read}\n        return true;"
+        cases.append(f"    case {i}:\n        if (count != {(width+63)//64}) return false;\n        {action}")
+    xmr = """
+extern "C" bool svvm_model_xmr_v1(void* instance, std::size_t index, std::uint64_t* data,
+                                  std::size_t count, bool write) {
+    auto& dut = *static_cast<Instance*>(instance);
+    std::span<std::uint64_t> words(data, count);
+    switch (index) {
+""" + "\n".join(cases) + """
+    default: return false;
+    }
+}
+""" if cases else ""
+    if not lines:
+        return xmr
+    return xmr + """
 #include <string_view>
 extern "C" unsigned svvm_model_hdl_v1(void* instance, const char* path, std::uint64_t* data, bool write) {
     auto& dut = *static_cast<Instance*>(instance);
@@ -192,7 +221,10 @@ constexpr ModelPort ports[] = {{
 }};
 
 void* create() {{
-    auto instance = std::make_unique<Instance>(Dut::RuntimeOptions{{.instancePath = {json.dumps(dut["path"])}}});
+    auto instance = std::make_unique<Instance>(Dut::RuntimeOptions{{
+        .instancePath = {json.dumps(dut["path"])},
+        .scopePrefixToStrip = {json.dumps("" if "flat_body" in dut else "dut")}
+    }});
     instance->init();
     {"instance->debug.emplace(*instance);" if observe else ""}
     return instance.release();
@@ -314,14 +346,24 @@ def build(argv, read_inputs, emit_model, debug_arguments, debug_generation, quer
         model.mkdir()
         rtl = model / "wrapper.sv"
         prefix = dut["path"] + "."
-        probes = [("" if "flat_body" in dut else "dut.") + p[len(prefix):]
-                  for p in dict.fromkeys(args.backdoor_path) if p.startswith(prefix)]
-        rtl.write_text(wrapper(top, dut, probes))
+        base = "" if "flat_body" in dut else "dut."
+        explicit = [base + p[len(prefix):] for p in dict.fromkeys(args.backdoor_path) if p.startswith(prefix)]
+        probes = {}
+        for name, width in dut.get("xmr", {}).items():
+            if not re.fullmatch(rf"{IDENT}(?:\[-?\d+\])*(?:\.{IDENT}(?:\[-?\d+\])*)*", name):
+                raise ValueError(f"unsupported DUT XMR: {prefix}{name}")
+            probes[base + name] = width
+        # Keep automatic XMR slots first, in the exact order of the plan.
+        rtl.write_text(wrapper(top, dut, probes | {p: 64 for p in explicit if p not in probes}))
         print(f"grhsim: {dut['path']} ({dut['module']}) -> {top}", flush=True)
         request = dict(sources=[*sources, dict(language="sv", path=str(rtl))],
                        tops=[top], slang_args=flags)
-        emit_model(top, model, {"generation": generation.copy(), "backdoor": bool(probes)}, request)
-        hook = hdl_adapter(top, dut, model, probes) if probes else ""
+        options = generation.copy()
+        if "coverage" in options and "flat_body" not in dut:
+            options["coverage-skip-module"] = top
+        backdoor = bool(probes or explicit)
+        emit_model(top, model, {"generation": options, "backdoor": backdoor}, request)
+        hook = hdl_adapter(top, dut, model, probes, explicit) if backdoor else ""
         (model / "adapter.cpp").write_text(adapter(top, dut, generation) + debug_adapter(dut, generation) + hook)
         invoke([*make, "svvm-partition-model", f"MODEL_DIR={model}", f"MODEL_TOP={top}", *model_flags])
         cmd.extend(["--sv-lib", str(model / "model.so")])
