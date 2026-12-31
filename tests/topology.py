@@ -227,6 +227,27 @@ class Topology(unittest.TestCase):
             with patch("sys.argv", base + ["--portable-scenarios", "16"]), self.assertRaises(SystemExit):
                 cli["parse_args"]()
 
+    def test_warmstart_reconvergent_writers(self):
+        ws = runpy.run_path(str(Path(__file__).resolve().parents[1] / "bin/grhsim_warmstart.py"))
+        # The same two first writers are reachable through 1 versus 2**depth paths.
+        for depth in (1, 24):
+            tasks = [{"island": 0, "task": 0}]
+            join = 0
+            for _ in range(depth):
+                tasks.extend([{"island": 0, "task": join + 1, "preds": [join]},
+                              {"island": 0, "task": join + 2, "preds": [join]},
+                              {"island": 0, "task": join + 3, "preds": [join + 1, join + 2]}])
+                join += 3
+            tasks.extend([{"island": 0, "task": join + 1, "preds": [join], "written_states": ["a"]},
+                          {"island": 0, "task": join + 2, "preds": [0], "written_states": ["b"],
+                           "written_weights": [3]}])
+            cal = {"tasks": [{"island": 0, "task": 0, "sampled_calls": 1, "compute_ticks": 100},
+                             {"island": 0, "task": join, "sampled_calls": 1, "compute_ticks": 7}]}
+            _, totals, ticks = ws["attribute_single_runtime"]({"islands": 1, "tasks": tasks}, cal)
+            self.assertAlmostEqual(sum(ticks.values()), totals[0])
+            self.assertAlmostEqual(ticks["a"], 25 + 7)
+            self.assertAlmostEqual(ticks["b"], 75)
+
     def test_state_trace_and_warmstart_options(self):
         import json
         import tempfile

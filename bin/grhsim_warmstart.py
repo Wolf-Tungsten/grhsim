@@ -175,47 +175,40 @@ def attribute_single_runtime(dag: dict, cal: dict, state_live: dict[str, float] 
             seen = set(topo)
             topo.extend(sorted(tid for tid in tasks if tid not in seen))
 
-        # Downstream reachable live writer weight (matches P9 activity-weighted propagation).
-        can_reach_writer = {}
-        down_wt = {}
+        # Stop at the first writers. A reconvergent path must not give the
+        # same writer another vote, even through a chain of diamonds.
+        first_writers = {}
+        writer_weights = {}
+        writer_totals = {}
         for tid in reversed(topo):
             _, writers, _ = tasks[tid]
-            w_self = sum(writer_weight(sym, ow) for sym, ow in writers)
-            reach = bool(writers)
-            dw = w_self
-            for v in succs.get(tid, ()):
-                if can_reach_writer.get(v, False):
-                    reach = True
-                    dw += down_wt.get(v, 0.0)
-            can_reach_writer[tid] = reach
-            down_wt[tid] = dw
+            if writers:
+                first_writers[tid] = {tid}
+                writer_weights[tid] = [(sym, writer_weight(sym, ow)) for sym, ow in writers]
+                writer_totals[tid] = sum(w for _, w in writer_weights[tid])
+            else:
+                reachable = set()
+                for v in succs.get(tid, ()):
+                    reachable.update(first_writers.get(v, ()))
+                first_writers[tid] = reachable
 
-        accum = {tid: task_mean.get((isl, tid), 0.0) for tid in tasks}
+        writer_ticks = defaultdict(float)
         sink_accum = {}
         for tid in topo:
-            tk = accum.get(tid, 0.0)
+            tk = task_mean.get((isl, tid), 0.0)
             if tk <= 0.0:
                 continue
-            _, writers, _ = tasks[tid]
-            if writers:
-                weights = [writer_weight(sym, ow) for sym, ow in writers]
-                tot_w = sum(weights)
-                if tot_w > 0.0:
-                    for (sym, _), wv in zip(writers, weights):
-                        state_ticks[sym] += tk * (wv / tot_w)
-            else:
-                targets = [v for v in succs.get(tid, ()) if can_reach_writer.get(v, False)]
-                if targets:
-                    tot_dw = sum(down_wt.get(v, 0.0) for v in targets)
-                    if tot_dw > 0.0:
-                        for v in targets:
-                            accum[v] += tk * (down_wt.get(v, 0.0) / tot_dw)
-                    else:
-                        share = tk / len(targets)
-                        for v in targets:
-                            accum[v] += share
-                else:
-                    sink_accum[tid] = tk
+            targets = first_writers[tid]
+            if not targets:
+                sink_accum[tid] = tk
+                continue
+            total = math.fsum(writer_totals[v] for v in targets)
+            for v in targets:
+                writer_ticks[v] += tk * (writer_totals[v] / total)
+
+        for tid, tk in writer_ticks.items():
+            for sym, weight in writer_weights[tid]:
+                state_ticks[sym] += tk * (weight / writer_totals[tid])
 
         # Attribute sink non-writer tasks to owned read states (or island live states).
         owned_set = isl_states[isl]
