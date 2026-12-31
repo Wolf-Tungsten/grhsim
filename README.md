@@ -4,15 +4,17 @@ GRHSIM uses [Wolvrix](https://github.com/Wolf-Tungsten/wolvrix) to turn
 mixed FIRRTL, SystemVerilog and Verilog designs into C++20 models. Two-state
 simulation remains the default.
 
-**What's new in v0.9.0**
+**What's new in v0.9.1**
 
-- In [UVM testbenches](docs/uvm.md#access-dut-signals-from-systemverilog),
-  read packed DUT signals by hierarchical path and deposit values into retained registers.
-- Measure conditions and toggles with `--coverage`. Line coverage now counts
-  executable statements. To include SV continuous assignments and net initializers,
-  use [`grhsim-coverage --include-continuous`](docs/coverage.md#interpret-the-counts).
-- Read FIRRTL top-level signals from inline SystemVerilog monitors such as
-  XSAI's `LogPerfHelper`. Preserve XSAI's targetless print and assertion annotations.
+- Fix C++ compilation when a packed SystemVerilog array is written to a scalar
+  register of the same width. The generated code packs each element's logical
+  bits, including writes that cross a 64-bit boundary.
+- Keep generated C++ braces balanced when moving a shared condition outside
+  a loop, even if a blank line precedes the condition.
+
+Thanks to @gmlayer0 for the fixes and regression tests in
+[GRHSIM #8](https://github.com/Wolf-Tungsten/grhsim/pull/8) and
+[Wolvrix #9](https://github.com/Wolf-Tungsten/wolvrix/pull/9).
 
 [1. Install](#1-install) · [2. Quick start](#2-quick-start) · [3. User Guide](#3-user-guide) · [4. Performance](#4-performance)
 
@@ -31,10 +33,10 @@ Choose one installation method.
 Download a wheel from [GitHub Releases](https://github.com/Wolf-Tungsten/grhsim/releases/latest).
 The wheel targets CPython 3.10 on x86-64 Linux with glibc 2.35 or newer.
 We test on Ubuntu 22.04 with Clang 22.1.8, GNU Make and `zlib1g-dev`.
-To install the downloaded v0.9.0 wheel, run:
+To install the downloaded v0.9.1 wheel, run:
 
 ```sh
-python3 -m pip install ./grhsim-0.9.0-cp310-cp310-manylinux_2_35_x86_64.whl
+python3 -m pip install ./grhsim-0.9.1-cp310-cp310-manylinux_2_35_x86_64.whl
 grhsim --version
 grhsim-coverage --help
 ```

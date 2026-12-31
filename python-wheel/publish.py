@@ -75,10 +75,15 @@ def notes(tag, wheel, wolvrix):
 
 ### What's new in {tag}
 
-- Access packed DUT ports, wires and registers by [hierarchical path](https://github.com/{REPO}/blob/{tag}/docs/uvm.md#access-dut-signals-from-systemverilog) in UVM testbenches. Deposit values into retained registers, including part selects.
-- Collect condition and toggle coverage with `--coverage`. [Line coverage](https://github.com/{REPO}/blob/{tag}/docs/coverage.md#interpret-the-counts) now counts executable statements. Use `grhsim-coverage --include-continuous` to include SV continuous assignments and net initializers in the denominator.
-- Support direct reads of FIRRTL top-level signals from inline SystemVerilog monitors such as XSAI's `LogPerfHelper`. Preserve targetless `DisableAllPrintAnnotation` and `RemoveAssertAnnotation` records from XSAI.
-- Allow wrapped models to omit the synthetic scope when formatting SystemVerilog `%m`.
+- Fix C++ compilation when a packed SystemVerilog array is written to a scalar
+  register of the same width. The generated code packs each element's logical
+  bits, including writes that cross a 64-bit boundary.
+- Keep generated C++ braces balanced when moving a shared condition outside
+  a loop, even if a blank line precedes the condition.
+
+Thanks to @gmlayer0 for the fixes and regression tests in
+[GRHSIM #8](https://github.com/Wolf-Tungsten/grhsim/pull/8) and
+[Wolvrix #9](https://github.com/Wolf-Tungsten/wolvrix/pull/9).
 
 ### Simulation modes
 
