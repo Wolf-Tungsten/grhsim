@@ -17,8 +17,8 @@
           wolvrix = pkgs.fetchFromGitHub {
             owner = "Wolf-Tungsten";
             repo = "wolvrix";
-            rev = "b30001f8ea2bcada0ffebd7ee284444b8c77171a";
-            hash = "sha256-NOzA737pnlaS3q/z/9E1QV8I87EvkEEPgtshllsN6V0=";
+            rev = "fe0fc0d356a21cbc9163f485a8f3ecd22fd419e6";
+            hash = "sha256-Qk0rUqETSUjn2wSiETkDxCz/A/I1jwmFQ3v4Z+0vMuQ=";
           };
           slang = pkgs.fetchFromGitHub {
             owner = "Wolf-Tungsten";
