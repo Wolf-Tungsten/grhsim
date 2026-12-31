@@ -204,8 +204,15 @@ grhsim --cc --threads 12x8 --top-module SimTop --Mdir obj_96t_p2 \
   --state-trace linux50k.grhsrc:0.20 \
   --warmstart-islands obj_96t_p1/ws_meta/island-assign.tsv \
   --warmstart-profile obj_96t_p1/ws_meta/warmstart-profile.tsv \
+  --export-warmstart-meta obj_96t_p2/ws_meta \
   SimTop.fir ...
 ```
+
+#### Optional Step 4: Second Feedback Round (Pass-2 -> Pass-3) for High Island Counts (e.g. 96T / 12x8)
+
+Because each warm-start refinement pass enforces conservative trust-region caps on vertex moves, clone growth (`opRep`), and export growth, a single pass (`Pass-1 -> Pass-2`) typically eliminates all major skew on 4-to-8-island layouts (`32T`/`64T`) and roughly half the skew on larger 12-island (`96T`) layouts.
+
+To converge a 12-island layout all the way down to `~1.06x` predicted max/mean island balance without relaxing trust-region safety guards, simply pass `--export-warmstart-meta obj_96t_p2/ws_meta` during Step 3 (shown above), profile `./emu_p2` with `+grhsim-task-cal=`, rebuild `obj_96t_p2/ws_meta/warmstart-profile.tsv` with `grhsim warmstart-profile`, and run one more build (`Pass-3`) pointing `--warmstart-islands` and `--warmstart-profile` at `obj_96t_p2/ws_meta/`.
 
 Optional tuning flags (all bounded with safe defaults):
 - `--warmstart-max-moves N` (default `8000`, range `0..200000`)
