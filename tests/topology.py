@@ -258,6 +258,9 @@ class Topology(unittest.TestCase):
             source = Path(tmp) / "dut.sv"
             source.write_text("module dut; endmodule\n", encoding="utf-8")
             for layout, flags in [("4x8", []), ("4x8", ["--static-predef-l1=0", "--static-predef-l2=1"]),
+                                  ("4x8", ["--static-predef-w2-activity=0", "--static-predef-w2-refine=1",
+                                            "--static-predef-w2-split=0"]),
+                                  ("2x8", ["--static-predef-w2-split=1"]),
                                   ("4x8", ["--static-predef-l2=0"]), ("2x8", ["--static-predef-l1=1"])]:
                 argv = ["grhsim", "--top-module", "dut", "--threads", layout, *flags, str(source)]
                 with self.subTest(argv=argv), patch("sys.argv", argv):
