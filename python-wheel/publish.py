@@ -75,10 +75,10 @@ def notes(tag, wheel, wolvrix):
 
 ### What's new in {tag}
 
-- Speed up full generation of large FIRRTL models with parallel lowering and improvements to flattening, simplification and partitioning.
-- Add `--incr` to the first and subsequent `--cc` runs with the same `--Mdir` to reuse generation work. Keep `.grhsim-incr/` private because it contains copies of your inputs. C++ compilation still uses the generated Makefile.
-- Support [FIRRTL full-reset and exclusion annotations](https://github.com/{REPO}/blob/{tag}/docs/model.md#firrtl-with-inline-sv), FIRRTL `{{{{HierarchicalModuleName}}}}` and per-instance SystemVerilog `%m`.
-- Accept FIRRTL 4.0.0 inputs in the supported syntax subset. Skip probe forwarding for disabled layers (#10). For an explicit `enablelayer`, include the required path as shown in the [XiangShan guide](https://github.com/{REPO}/blob/{tag}/docs/xiangshan.md#kunminghu-v3-with-a-layered-difftest-gateway).
+- Access packed DUT ports, wires and registers by [hierarchical path](https://github.com/{REPO}/blob/{tag}/docs/uvm.md#access-dut-signals-from-systemverilog) in UVM testbenches. Deposit values into retained registers, including part selects.
+- Collect condition and toggle coverage with `--coverage`. [Line coverage](https://github.com/{REPO}/blob/{tag}/docs/coverage.md#interpret-the-counts) now counts executable statements. Use `grhsim-coverage --include-continuous` to include SV continuous assignments and net initializers in the denominator.
+- Support direct reads of FIRRTL top-level signals from inline SystemVerilog monitors such as XSAI's `LogPerfHelper`. Preserve targetless `DisableAllPrintAnnotation` and `RemoveAssertAnnotation` records from XSAI.
+- Allow wrapped models to omit the synthetic scope when formatting SystemVerilog `%m`.
 
 ### Simulation modes
 

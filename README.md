@@ -4,17 +4,15 @@ GRHSIM uses [Wolvrix](https://github.com/Wolf-Tungsten/wolvrix) to turn
 mixed FIRRTL, SystemVerilog and Verilog designs into C++20 models. Two-state
 simulation remains the default.
 
-**What's new in v0.8.0**
+**What's new in v0.9.0**
 
-- Generate large FIRRTL models faster with parallel lowering, hierarchy
-  flattening improvements and faster simplification and partitioning.
-- Use `--incr` with the same `--Mdir` to reuse generation work across edits.
-  The private checkpoint directory contains copies of input sources.
-- Apply [full-reset annotations](docs/model.md#firrtl-with-inline-sv) and
-  print instance paths with FIRRTL `{{HierarchicalModuleName}}` and SV `%m`.
-- Omit probes forwarded through unselected layers. See the
-  [XiangShan layer settings](docs/xiangshan.md#kunminghu-v3-with-a-layered-difftest-gateway)
-  for designs that require the DiffTest gateway.
+- In [UVM testbenches](docs/uvm.md#access-dut-signals-from-systemverilog),
+  read packed DUT signals by hierarchical path and deposit values into retained registers.
+- Measure conditions and toggles with `--coverage`. Line coverage now counts
+  executable statements. To include SV continuous assignments and net initializers,
+  use [`grhsim-coverage --include-continuous`](docs/coverage.md#interpret-the-counts).
+- Read FIRRTL top-level signals from inline SystemVerilog monitors such as
+  XSAI's `LogPerfHelper`. Preserve XSAI's targetless print and assertion annotations.
 
 [1. Install](#1-install) · [2. Quick start](#2-quick-start) · [3. User Guide](#3-user-guide) · [4. Performance](#4-performance)
 
@@ -33,10 +31,10 @@ Choose one installation method.
 Download a wheel from [GitHub Releases](https://github.com/Wolf-Tungsten/grhsim/releases/latest).
 The wheel targets CPython 3.10 on x86-64 Linux with glibc 2.35 or newer.
 We test on Ubuntu 22.04 with Clang 22.1.8, GNU Make and `zlib1g-dev`.
-To install the downloaded v0.8.0 wheel, run:
+To install the downloaded v0.9.0 wheel, run:
 
 ```sh
-python3 -m pip install ./grhsim-0.8.0-cp310-cp310-manylinux_2_35_x86_64.whl
+python3 -m pip install ./grhsim-0.9.0-cp310-cp310-manylinux_2_35_x86_64.whl
 grhsim --version
 grhsim-coverage --help
 ```
