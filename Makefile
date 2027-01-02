@@ -42,6 +42,7 @@ example:
 
 GRHSIM_BIN ?= $(CURDIR)/bin/grhsim
 GRHSIM_COVERAGE_BIN ?= $(CURDIR)/bin/grhsim-coverage
+GRHSIM_EVOLUTION_BIN ?= $(CURDIR)/bin/grhsim-evolution
 
 UVM_EXAMPLE_DIR ?= build/uvm_example
 .PHONY: uvm_example
@@ -378,3 +379,13 @@ bench-map: test-map-two test-map-four
 			printf '%s ' "$$exe"; "$$exe"; \
 		done; \
 	done
+
+EVOLUTION_TEST_DIR ?= build/test-evolution
+.PHONY: test-evolution
+test-evolution:
+	"$(GRHSIM_BIN)" --cc --threads 4x2 --collect-evolution-db --top-module Accumulator \
+		--Mdir "$(EVOLUTION_TEST_DIR)" example/Accumulator.fir example/Adder.sv
+	$(MAKE) -C "$(EVOLUTION_TEST_DIR)"
+	$(CXX) -std=c++20 -I"$(EVOLUTION_TEST_DIR)" tests/evolution.cpp \
+		"$(EVOLUTION_TEST_DIR)/libgrhsim_Accumulator.a" -o "$(EVOLUTION_TEST_DIR)/emu"
+	"$(PYTHON)" -I tests/evolution.py "$(GRHSIM_BIN)" "$(GRHSIM_EVOLUTION_BIN)" "$(EVOLUTION_TEST_DIR)/emu"

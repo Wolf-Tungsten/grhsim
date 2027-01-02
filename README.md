@@ -4,6 +4,11 @@ GRHSIM uses [Wolvrix](https://github.com/Wolf-Tungsten/wolvrix) to turn
 mixed FIRRTL, SystemVerilog and Verilog designs into C++20 models. Two-state
 simulation remains the default.
 
+Use [GRHSIM Evolution](docs/evolution.md) to learn from previous simulations.
+Generate an offline model with `--collect-evolution-db`, run it normally and
+combine slices with `grhsim-evolution DIR [DIR ...]`. Pass the resulting file
+to the next generation with `--evolution-db SimTop.grhsim.evolution.db`.
+
 **What's new in v0.9.1**
 
 - Fix C++ compilation when a packed SystemVerilog array is written to a scalar
@@ -295,6 +300,7 @@ grhsim-coverage --help
 | Guide | What you'll find |
 | --- | --- |
 | [Build a model](docs/model.md) | File lists, [clocked assertions](docs/model.md#clocked-systemverilog-assertions), simulation threads, C++ testbench, snapshots |
+| [Optimize with Evolution](docs/evolution.md) | Collect slices on earlier revisions, combine them offline and guide a single build of today's RTL |
 | [Run a UVM testbench](docs/uvm.md) | Wheel and source setup, adder example, DUT selection and DPI |
 | [Four-state simulation](docs/four-state.md) | X/Z port encoding, guarded evaluation and [SVVM initialization](docs/four-state.md#initialize-four-state-storage-with-svvm) |
 | [Backdoor state access](docs/backdoor.md) | Find registers, read and write state, sample multiple signals, handle wide arrays |

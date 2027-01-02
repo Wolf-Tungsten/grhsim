@@ -12,6 +12,7 @@ license = {file = "../LICENSE"}
 [project.scripts]
 grhsim = "grhsim.cli:entrypoint"
 grhsim-coverage = "grhsim.coverage:entrypoint"
+grhsim-evolution = "grhsim.grhsim_evolution:entrypoint"
 
 [tool.scikit-build]
 cmake.source-dir = "../wolvrix"

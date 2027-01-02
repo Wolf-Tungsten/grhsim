@@ -252,33 +252,8 @@ class Topology(unittest.TestCase):
                 self.assertEqual("-gen-hier-repcut=1" in calls["grhsim-partition-merge"], expect_bilevel)
                 self.assertEqual("-gen-island-scenario-sched=1" in calls["grhsim-partition-merge"], expect_bilevel)
 
-    def test_portable_scenarios(self):
-        import tempfile
-        with tempfile.TemporaryDirectory() as tmp, redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):
-            source = Path(tmp) / "dut.sv"
-            source.write_text("module dut; endmodule\n", encoding="utf-8")
-            base = ["grhsim", "--top-module", "dut", "--threads", "4x8", str(source)]
-            traced = [*base, "--state-trace", "workload.grhsrc"]
-            for argv, expected in [(base, None), (traced, 96), (traced + ["--portable-scenarios", "0"], None),
-                                   (traced + ["--portable-scenarios", "16"], 16),
-                                   (traced + ["--portable-scenarios=256"], 256)]:
-                with self.subTest(argv=argv), patch("sys.argv", argv):
-                    top, output, options, request, _ = cli["parse_args"]()
-                    session = Mock()
-                    session.history.return_value = [{"success": True, "changed": False}]
-                    cli["generate"](session, top, request, output, **options)
-                    calls = {call.args[0]: call.kwargs["args"] for call in session.run_pass.call_args_list}
-                    forwarded = [arg for arg in calls["grhsim-guide"] if arg.startswith("-portable-scenarios=")]
-                    self.assertEqual(forwarded, [] if expected is None else [f"-portable-scenarios={expected}"])
-            for value in ["-1", "257", "1.5", "1_6", "+16", "16x", ""]:
-                with self.subTest(value=value), patch("sys.argv", traced + ["--portable-scenarios", value]):
-                    with self.assertRaises(SystemExit):
-                        cli["parse_args"]()
-            with patch("sys.argv", base + ["--portable-scenarios", "16"]), self.assertRaises(SystemExit):
-                cli["parse_args"]()
-
     def test_warmstart_reconvergent_writers(self):
-        ws = runpy.run_path(str(Path(__file__).resolve().parents[1] / "bin/grhsim_warmstart.py"))
+        ws = runpy.run_path(str(Path(__file__).resolve().parents[1] / "bin/grhsim_evolution_cost.py"))
         # The same two first writers are reachable through 1 versus 2**depth paths.
         for depth in (1, 24):
             tasks = [{"island": 0, "task": 0}]
@@ -298,136 +273,43 @@ class Topology(unittest.TestCase):
             self.assertAlmostEqual(ticks["a"], 25 + 7)
             self.assertAlmostEqual(ticks["b"], 75)
 
-    def test_state_trace_and_warmstart_options(self):
-        import json
-        import tempfile
-        ws_mod = runpy.run_path(str(Path(__file__).resolve().parents[1] / "bin/grhsim_warmstart.py"))
-        with tempfile.TemporaryDirectory() as tmp:
-            td = Path(tmp)
-            trace = td / "wl.grhsrc"
-            trace.write_bytes(b"GrhSrc02")
-            islands = td / "island-assign.tsv"
-            islands.write_text("#GrhIslandAssign01\n#islands 2\nreg0\t0\n", encoding="utf-8")
-            profile = td / "warmstart-profile.tsv"
-            profile.write_text("#GrhWarmStartProfile01\n#islands 2\n#workloads 1 1.0\nI\t0\t10\t20\nI\t1\t5\t10\n",
-                               encoding="utf-8")
-            meta_dir = td / "ws_meta"
+    # Automatic resolution must reject ambiguous names and incompatible shapes.
+    def test_evolution_match(self):
+        profile = runpy.run_path(str(Path(__file__).resolve().parents[1] / "bin/grhsim_evolution_match.py"))
+        def reg(name, width=8, count=1):
+            return (0, name, width, count, 1, int(count > 1))
 
-            session = Mock()
-            session.history.return_value = [{"success": True, "changed": False}]
-            with redirect_stdout(io.StringIO()):
-                cli["generate"](
-                    session, "dut", {"sources": []}, "out", sim_threads="2x4",
-                    generation={
-                        "emit-state-trace": "1",
-                        "save-island-assign": str(meta_dir / "island-assign.tsv"),
-                        "emit-warmstart-dag": str(meta_dir / "warmstart-dag.json"),
-                        "warmstart-islands": str(islands),
-                        "warmstart-profile": str(profile),
-                        "warmstart-max-moves": "1024",
-                        "warmstart-target-ratio-pct": "105",
-                    },
-                    state_traces=[f"{trace}:0.6", f"{trace}:0.4"],
-                    state_trace_phases=512,
-                    state_trace_cold_floor=0.05,
-                )
-            calls = {call.args[0]: call.kwargs["args"] for call in session.run_pass.call_args_list}
-            self.assertIn("-source=bool-diff", calls["grhsim-guide"])
-            self.assertIn("-portable-scenarios=96", calls["grhsim-guide"])
-            self.assertIn(f"-state-trace={trace}:0.6", calls["grhsim-guide"])
-            self.assertIn("-sketch-phases=512", calls["grhsim-guide"])
-            self.assertIn("-cold-floor=0.05", calls["grhsim-guide"])
-            self.assertIn("-gen-emit-state-trace=1", calls["grhsim-partition-shape"])
-            self.assertIn(f"-gen-emit-warmstart-dag={meta_dir / 'warmstart-dag.json'}",
-                          calls["grhsim-partition-skeleton"])
-            self.assertIn(f"-gen-save-island-assign={meta_dir / 'island-assign.tsv'}",
-                          calls["grhsim-partition-merge"])
-            self.assertIn(f"-gen-warmstart-islands={islands}", calls["grhsim-partition-merge"])
-            self.assertIn(f"-gen-warmstart-profile={profile}", calls["grhsim-partition-merge"])
-            self.assertIn("-gen-warmstart-max-moves=1024", calls["grhsim-partition-merge"])
-            self.assertIn("-gen-warmstart-target-ratio-pct=105", calls["grhsim-partition-merge"])
+        def one(src, dst, reason):
+            mapping, report = profile["match"](src, dst)
+            self.assertEqual(report["counts"][reason], len(src), report)
+            return mapping
 
-            # Verify DAG attribution tool produces valid #GrhWarmStartProfile01
-            dag_path = td / "dag.json"
-            dag_path.write_text(json.dumps({
-                "schema": "grhsim-warmstart-dag-v1",
-                "mode": 0,
-                "islands": 2,
-                "lanes_per_island": 4,
-                "tasks": [
-                    {"island": 0, "task": 0, "preds": [], "written_states": []},
-                    {"island": 0, "task": 1, "preds": [0], "written_states": ["s0", "s1"]},
-                    {"island": 1, "task": 0, "preds": [], "written_states": ["s2"]},
-                ],
-            }), encoding="utf-8")
-            cal_path = td / "cal.json"
-            cal_path.write_text(json.dumps({
-                "schema": "grhsim-task-cal-v1",
-                "logical_islands": 2,
-                "islands": [
-                    {"island": 0, "samples": 10, "p1_max_ticks": 1200, "mean_p1_max": 120.0},
-                    {"island": 1, "samples": 10, "p1_max_ticks": 600, "mean_p1_max": 60.0},
-                ],
-                "tasks": [
-                    {"window": 0, "mode": 0, "island": 0, "task": 0, "execution_lane": 0,
-                     "invocations": 10, "sampled_calls": 10, "compute_ticks": 1000, "guest_cycles": 10},
-                    {"window": 0, "mode": 0, "island": 0, "task": 1, "execution_lane": 1,
-                     "invocations": 10, "sampled_calls": 10, "compute_ticks": 400, "guest_cycles": 10},
-                    {"window": 0, "mode": 0, "island": 1, "task": 0, "execution_lane": 4,
-                     "invocations": 10, "sampled_calls": 10, "compute_ticks": 600, "guest_cycles": 10},
-                ],
-            }), encoding="utf-8")
-            out_prof = td / "out-profile.tsv"
-            n_isl, n_wl, n_st = ws_mod["build_profile"](dag_path, [(cal_path, 1.0)], out_prof)
-            self.assertEqual((n_isl, n_wl, n_st), (2, 1, 3))
-            text = out_prof.read_text(encoding="utf-8")
-            self.assertIn("#GrhWarmStartProfile01", text)
-            self.assertIn("I\t0\t120.000\t140.000", text)
-            self.assertIn("I\t1\t60.000\t60.000", text)
-            # Task 0 (100t) propagates to Task 1 (+40t = 140t), split equally to s0 (70) & s1 (70).
-            self.assertIn("S\ts0\t70.000", text)
-            self.assertIn("S\ts1\t70.000", text)
-            self.assertIn("S\ts2\t60.000", text)
+        src = [reg("core0.rob.head")]
+        wrapped = [reg("wrapper$core0$rob$head")]
+        self.assertEqual(one(src, wrapped, "suffix"), [(wrapped[0][1], 75)])
+        one(wrapped, src, "suffix")
+        one(src, src, "exact")
+        one(src, [reg("core0.rob.head", 7)], "conflict")
+        one([reg("arr", count=4)], [reg("arr", count=8)], "conflict")
+        one(src, [(1, "core0.rob.head", 8, 1, 0, 0)], "unmatched")
+        one(src, [reg("core1.rob.head")], "unmatched")
+        one(src, [reg("core1.core0.rob.head")], "unmatched")
+        one(src, wrapped + [reg("extra.core0.rob.head")], "ambiguous")
+        one(wrapped + [reg("extra.core0.rob.head")], src, "ambiguous")
+        short = [reg(f"unit.s{i}") for i in range(3)]
+        longer = [reg("wrapper." + row[1]) for row in short]
+        one(short, longer, "suffix")
+        one(short[:2], longer[:2], "unmatched")
+        one(short, longer + [reg("wrap." + row[1]) for row in short], "ambiguous")
+        one([reg("core0.bank[2].port0")], [reg("core0.bank[3].port0")], "unmatched")
 
-            # Verify activity-weighted attribution with GrhSrc02 --state-trace & written_weights
-            import struct
-            dag_w_path = td / "dag_w.json"
-            dag_w_path.write_text(json.dumps({
-                "schema": "grhsim-warmstart-dag-v1",
-                "mode": 0,
-                "islands": 2,
-                "lanes_per_island": 4,
-                "tasks": [
-                    {"island": 0, "task": 0, "preds": [], "written_states": []},
-                    {"island": 0, "task": 1, "preds": [0],
-                     "written_states": ["s0", "s1"], "written_weights": [10, 1]},
-                    {"island": 1, "task": 0, "preds": [],
-                     "written_states": ["s2"], "written_weights": [4]},
-                ],
-            }), encoding="utf-8")
-            trace_v2 = td / "act.grhsrc"
-            buf = bytearray(b"GrhSrc02")
-            buf += struct.pack("<6I", 3, 0, 0, 0, 100, 0)
-            for nm in (b"s0", b"s1", b"s2"):
-                buf += struct.pack("<5I", len(nm), 8, 1, 1, 0) + nm
-            # s0 toggles 100/100 phases, s1 is dead (0/100), s2 toggles 50/100
-            buf += struct.pack("<3I", 100, 0, 50)
-            buf += struct.pack("<3I", 100, 0, 50)
-            trace_v2.write_bytes(buf)
-            out_prof_act = td / "out-profile-act.tsv"
-            n_isl, n_wl, n_st = ws_mod["build_profile"](
-                dag_w_path, [(cal_path, 1.0)], out_prof_act, state_traces=[trace_v2]
-            )
-            self.assertEqual((n_isl, n_wl, n_st), (2, 1, 3))
-            vals = {}
-            for ln in out_prof_act.read_text(encoding="utf-8").splitlines():
-                if ln.startswith("S\t"):
-                    _, sym, val = ln.split("\t")
-                    vals[sym] = float(val)
-            self.assertGreater(vals["s0"], 139.0)
-            self.assertLess(vals["s1"], 1.0)
-            self.assertAlmostEqual(vals["s0"] + vals["s1"], 140.0, places=2)
-            self.assertAlmostEqual(vals["s2"], 60.0, places=2)
+    def test_evolution_options(self):
+        help_text = cli["argument_parser"]().format_help()
+        self.assertIn("--collect-evolution-db", help_text)
+        self.assertIn("--evolution-db PATH", help_text)
+        for removed in ("--state-trace", "--host-uarch-db", "--design-profile", "--portable-scenarios",
+                        "--evolution-audit", "--evolution-context", "--evolution-map"):
+            self.assertNotIn(removed, help_text)
 
 
 if __name__ == "__main__":

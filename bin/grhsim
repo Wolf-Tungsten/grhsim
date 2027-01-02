@@ -150,21 +150,13 @@ def debug_generation(parser, args):
     return generation
 
 
-def portable_scenario_count(value):
-    if not re.fullmatch(r"[0-9]+", value) or int(value) > 256:
-        raise argparse.ArgumentTypeError("expected an integer in 0..256")
-    return int(value)
-
-
 def argument_parser(version_text=None):
     parser = argparse.ArgumentParser(
         prog="grhsim", allow_abbrev=False, description=__doc__,
         usage="%(prog)s [--cc] [--incr] [--trace-fst | --trace-all | --trace-match GLOB] [--coverage] "
-              "[--snapshot] [--backdoor] [--emit-state-trace] [--state-trace PATH[:WEIGHT]] "
-              "[--portable-scenarios N] [--export-warmstart-meta DIR] [--warmstart-islands PATH] [--warmstart-profile PATH] "
+              "[--snapshot] [--backdoor] [--collect-evolution-db] [--evolution-db PATH] "
               "[--threads N|GxC] [--threads-dpi {none,all}] --top-module TOP "
               "[--Mdir DIR] [input options] FILE ...\n"
-              "       %(prog)s warmstart-profile --dag DAG.json --runtime CAL.json[:W] -o PROFILE.tsv\n"
               "       %(prog)s --uvm --top TOP --dut TOP.INSTANCE [--dut ...] [--run] FILE ...\n"
               "       %(prog)s (--cflags | --ldflags | --fst-include | --fst-library | --skill-path)",
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -209,26 +201,13 @@ AI agent instructions (read the GRHSIM skill):
     parser.add_argument("--snapshot", action="store_true", help="emit model save and restore methods")
     parser.add_argument("--backdoor", action="store_true",
                         help="emit state read/write methods and backdoor-index.tsv")
-    parser.add_argument("--emit-state-trace", action="store_true",
-                        help="emit built-in GrhSrc02 state-trace recorder (triggered by RuntimeOptions or +grhsim-state-trace=PATH)")
-    parser.add_argument("--state-trace", action="append", default=[], metavar="PATH[:WEIGHT]",
-                        help="guide partitioning with a GrhSrc01/GrhSrc02 state trace (repeatable)")
-    parser.add_argument("--portable-scenarios", type=portable_scenario_count, metavar="N",
-                        help="correlated scenarios from --state-trace (0..256, default: 96, 0 disables)")
-    parser.add_argument("--state-trace-phases", type=int, default=None, metavar="N",
-                        help="number of phases to evaluate per --state-trace (1..65536, default: 1024)")
-    parser.add_argument("--state-trace-cold-floor", type=float, default=None, metavar="F",
-                        help="cold-node static weight floor for --state-trace (0.0..1.0, default: 0.02)")
-    parser.add_argument("--export-warmstart-meta", type=Path, default=None, metavar="DIR",
-                        help="export island-assign.tsv and warmstart-dag.json for hierarchical State-Cut warm-start")
-    parser.add_argument("--warmstart-islands", type=Path, default=None, metavar="PATH",
-                        help="load #GrhIslandAssign01 anchor island assignment for hierarchical State-Cut")
-    parser.add_argument("--warmstart-profile", type=Path, default=None, metavar="PATH",
-                        help="load #GrhWarmStartProfile01 measured island/state ticks for warm-start refinement")
-    parser.add_argument("--warmstart-max-moves", type=int, default=None, metavar="N",
-                        help="maximum vertices moved during warm-start refinement (0..200000)")
-    parser.add_argument("--warmstart-target-ratio-pct", type=int, default=None, metavar="PCT",
-                        help="warm-start max/mean island p1 balance target percentage (100..200, default: 106)")
+    parser.add_argument("--collect-evolution-db", action="store_true",
+                        help="write one *.grhsim.evolution.slice.db beside the executable. "
+                             "Optional emu plusargs use +grhsim-evolution- followed by "
+                             "dir=DIR, output=FILE, start=N, length=N, window=1..64, stride=N or disable. "
+                             "Counts are in evals. Default: full run.")
+    parser.add_argument("--evolution-db", type=Path, metavar="PATH",
+                        help="apply a database built with grhsim-evolution")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--top-module", metavar="TOP", help="top-level module")
     for query, description in (
@@ -378,41 +357,10 @@ def parse_args():
     generation = debug_generation(parser, args)
     if args.snapshot:
         generation["snapshot"] = "1"
-    if args.emit_state_trace:
-        generation["emit-state-trace"] = "1"
-    if args.portable_scenarios is not None and not args.state_trace:
-        parser.error("--portable-scenarios requires --state-trace")
-    if args.state_trace_phases is not None:
-        if not args.state_trace:
-            parser.error("--state-trace-phases requires --state-trace")
-        if not 1 <= args.state_trace_phases <= 65536:
-            parser.error("--state-trace-phases must be in 1..65536")
-    if args.state_trace_cold_floor is not None:
-        if not args.state_trace:
-            parser.error("--state-trace-cold-floor requires --state-trace")
-        if not 0.0 <= args.state_trace_cold_floor <= 1.0:
-            parser.error("--state-trace-cold-floor must be in [0.0, 1.0]")
-    if args.export_warmstart_meta is not None:
-        meta_dir = args.export_warmstart_meta.resolve()
-        meta_dir.mkdir(parents=True, exist_ok=True)
-        generation["save-island-assign"] = str(meta_dir / "island-assign.tsv")
-        generation["emit-warmstart-dag"] = str(meta_dir / "warmstart-dag.json")
-    if args.warmstart_islands is not None:
-        if not args.warmstart_islands.is_file():
-            parser.error(f"--warmstart-islands file not found: {args.warmstart_islands}")
-        generation["warmstart-islands"] = str(args.warmstart_islands.resolve())
-    if args.warmstart_profile is not None:
-        if not args.warmstart_profile.is_file():
-            parser.error(f"--warmstart-profile file not found: {args.warmstart_profile}")
-        generation["warmstart-profile"] = str(args.warmstart_profile.resolve())
-    if args.warmstart_max_moves is not None:
-        if not 0 <= args.warmstart_max_moves <= 200000:
-            parser.error("--warmstart-max-moves must be in 0..200000")
-        generation["warmstart-max-moves"] = str(args.warmstart_max_moves)
-    if args.warmstart_target_ratio_pct is not None:
-        if not 100 <= args.warmstart_target_ratio_pct <= 200:
-            parser.error("--warmstart-target-ratio-pct must be in 100..200")
-        generation["warmstart-target-ratio-pct"] = str(args.warmstart_target_ratio_pct)
+    if args.collect_evolution_db:
+        if args.logic_domain != "2state":
+            parser.error("--collect-evolution-db requires a 2-state model")
+        generation["collect-evolution-db"] = "1"
     if not re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", args.top_module):
         parser.error("--top-module must be a simple identifier")
 
@@ -432,10 +380,9 @@ def parse_args():
                for part in (opt[2:] if opt.startswith("-D") else opt[8:]).split("+")}
     model_options = dict(logic_domain=args.logic_domain, backdoor=args.backdoor,
                          packed_logic=args.packed_logic, simplify_stats=args.simplify_stats,
-                         sim_threads=args.threads, threads_dpi=args.threads_dpi, generation=generation,
-                         state_traces=args.state_trace, state_trace_phases=args.state_trace_phases,
-                         state_trace_cold_floor=args.state_trace_cold_floor,
-                         portable_scenarios=args.portable_scenarios)
+                         sim_threads=args.threads, threads_dpi=args.threads_dpi, generation=generation)
+    if args.evolution_db:
+        model_options["evolution_db"] = args.evolution_db
     if args.randomize_uninitialized:
         if args.logic_domain != "4state":
             parser.error("--randomize-uninitialized requires --logic-domain 4state")
@@ -547,9 +494,9 @@ def generate(session, top, request, output, reconstruct=None, *, backdoor=False,
              threads_dpi="none", generation=None, logic_domain="2state", variant=None,
              randomize_uninitialized=False, randomize_initial_x=False,
              packed_logic=None, simplify_stats=None, cache=None, sweep_workers=None,
-             state_traces=None, state_trace_phases=None, state_trace_cold_floor=None, portable_scenarios=None):
+             profile=None):
     generation = generation or {}
-    state_traces = list(state_traces or ())
+    observations = []
 
     def arguments(*keys):
         return [f"-gen-{key}={generation[key]}" for key in keys if key in generation]
@@ -557,10 +504,10 @@ def generate(session, top, request, output, reconstruct=None, *, backdoor=False,
     pass_args = {
         "hier-flatten": ["-gen-flatten-profile=0", *arguments("nets", "waveform")],
         "grhsim-simplify-state": arguments("bindings"),
-        "grhsim-partition-shape": arguments("bindings", "waveform", "trace-limits", "emit-state-trace"),
+        "grhsim-partition-shape": arguments("bindings", "waveform", "trace-limits", "collect-evolution-db"),
         "grhsim-partition-skeleton": arguments("snapshot", "emit-warmstart-dag"),
         "grhsim-emit": arguments("bindings", "deep-trace", "nets", "coverage", "history",
-                                 "fsms", "hide-underscore", "trace-limits"),
+                                 "fsms", "hide-underscore", "trace-limits", "collect-evolution-db"),
     }
     design = "design.main"
     print(f"grhsim: reading {len(request['sources'])} source(s) for {top}", flush=True)
@@ -585,30 +532,21 @@ def generate(session, top, request, output, reconstruct=None, *, backdoor=False,
     if not session.history()[-1]["success"]:
         raise RuntimeError("source ingestion failed")
     if cache and cache.hit_after_ingest():
+        if profile:
+            evolution_module().verify_profile(profile)
         return True
 
     if cache and firrtl_model and private_state and not variant:
         pass_args["grhsim-simplify-share"] = [f"-gen-share-incremental-dir={cache.work}"]
 
     groups, cores = topology(sim_threads)
-    wants_warmstart = any(k in generation for k in (
-        "save-island-assign", "emit-warmstart-dag", "warmstart-islands", "warmstart-profile"
-    ))
-    hier_bilevel = private_state and logic_domain == "2state" and (groups >= 4 or (wants_warmstart and groups >= 2))
-    if wants_warmstart and not hier_bilevel:
-        raise ValueError("warm-start options require a 2-state multi-group (--threads GxC with G >= 2) layout without debug/backdoor/snapshot")
+    hier_bilevel = private_state and logic_domain == "2state" and groups >= 4
     if hier_bilevel:
         pass_args["grhsim-partition-merge"] = [
             "-gen-hier-repcut=1",
             "-gen-w13-tree-split=4",
             "-gen-island-scenario-sched=1",
-            *arguments(
-                "save-island-assign",
-                "warmstart-islands",
-                "warmstart-profile",
-                "warmstart-max-moves",
-                "warmstart-target-ratio-pct",
-            ),
+            *arguments("save-island-assign"),
         ]
 
     def run(name, *options, keep_symbols=False):
@@ -657,27 +595,33 @@ def generate(session, top, request, output, reconstruct=None, *, backdoor=False,
     sweeps = common if sweep_workers is None else [common[0], f"-threads={min(workers, sweep_workers)}"]
     simplify_model(run, sweeps, prune_local, incremental=cache is not None)
     reconstruct_flat(run, sweeps)
+    if hier_bilevel and firrtl_model:
+        run("grhsim-simplify-assembly", *sweeps, "-tables")
+        if run("grhsim-simplify-assembly", *sweeps, "-columns"):
+            run("grhsim-simplify-share", *sweeps)
     run("grhsim-simplify-verify", *common)
     if simplify_stats:
         run("grhsim-stats", "-part=simplify", *common, f"-model-output={simplify_stats}")
     print(f"grhsim: partitioning {top}", flush=True)
-    if state_traces:
+    if profile:
+        observations = evolution_module().prepare_profile(run, top, profile)
+        state_work = profile[2] / "state-work.tsv"
+        if observations and hier_bilevel and state_work.is_file():
+            pass_args["grhsim-partition-merge"].append(f"-gen-state-work={state_work}")
+            access = state_work.with_name("state-access.tsv")
+            if access.is_file():
+                pass_args["grhsim-partition-merge"].append(f"-gen-state-access={access}")
+            pass_args["grhsim-partition-merge"].append("-gen-w15-tree-r2-split=1")
+    if observations:
         guide_args = [
             f"-top={top}",
             "-source=bool-diff",
             "-guide-use=placement-only",
             f"-target-threads={groups * cores}",
             f"-ccd-count={groups}",
-            *[f"-state-trace={spec}" for spec in state_traces],
+            *[f"-evolution-observations={spec}" for spec in observations],
         ]
-        if portable_scenarios is None:
-            portable_scenarios = 96
-        if portable_scenarios > 0:
-            guide_args.append(f"-portable-scenarios={portable_scenarios}")
-        if state_trace_phases is not None:
-            guide_args.append(f"-sketch-phases={state_trace_phases}")
-        if state_trace_cold_floor is not None:
-            guide_args.append(f"-cold-floor={state_trace_cold_floor}")
+        guide_args.append("-portable-scenarios=96")
         run("grhsim-guide", *guide_args)
     elif hier_bilevel:
         run("grhsim-guide", f"-top={top}", "-source=predefined", "-guide-use=placement-only",
@@ -751,10 +695,20 @@ def previous_sources(output, top):
                 previous.update(stem + suffix for suffix in (".hpp", "_internal.hpp", "_runtime.hpp", "_tables.hpp"))
             if manifest.get("backdoor_index") == "backdoor-index.tsv":
                 previous.add("backdoor-index.tsv")
-            if manifest.get("state_trace"):
-                previous.add(f"grhsim_{top}_state_trace.hpp")
+            previous.add("evolution-match.json")
+            if manifest.get("evolution"):
+                previous.add(f"grhsim_{top}_evolution.hpp")
             return previous
     raise ValueError(f"use a separate --Mdir for {top}, existing output in {output} belongs to another build")
+
+
+def evolution_module():
+    if __package__:
+        from . import grhsim_evolution
+        return grhsim_evolution
+    import runpy
+    from types import SimpleNamespace
+    return SimpleNamespace(**runpy.run_path(str(HERE / "grhsim_evolution.py")))
 
 
 def main():
@@ -763,14 +717,6 @@ def main():
         return
     if not __package__:
         use_release_python()
-    if sys.argv[1:2] == ["warmstart-profile"]:
-        if __package__:
-            from .grhsim_warmstart import run_cli
-        else:
-            import runpy
-            run_cli = runpy.run_path(str(HERE / "grhsim_warmstart.py"))["run_cli"]
-        run_cli(sys.argv[2:])
-        return
     if "--uvm" in sys.argv[1:]:
         if __package__:
             from .grhsim_uvm import build
@@ -792,6 +738,13 @@ def emit_model(top, output, model_options, request, file_lists=None):
     previous = previous_sources(output, top)
     with tempfile.TemporaryDirectory(dir=output, prefix=".grhsim-") as work:
         scratch = Path(work).resolve()
+        db = model_options.pop("evolution_db", None)
+        cache_options = evolution_module().resolve(model_options, scratch, db) if db else model_options
+        collecting = "collect-evolution-db" in model_options["generation"]
+        if collecting:
+            history = evolution_module().history_module()
+            record = history.collection_metadata(top, request["sources"])
+            cache_options = dict(cache_options, collection=record)
         cache = None
         if file_lists is not None:
             if __package__:
@@ -799,8 +752,10 @@ def emit_model(top, output, model_options, request, file_lists=None):
             else:
                 import runpy
                 Incremental = runpy.run_path(str(HERE / "grhsim_incr.py"))["Incremental"]
-            cache = Incremental(output, scratch, request, model_options, file_lists, __file__, wolvrix)
+            cache = Incremental(output, scratch, request, cache_options, file_lists, __file__, wolvrix)
             if cache.hit():
+                if "profile" in model_options:
+                    evolution_module().verify_profile(model_options["profile"])
                 print(f"grhsim: incremental hit, reusing {output / 'manifest.json'}")
                 return
             cache.prepare()
@@ -822,6 +777,18 @@ def emit_model(top, output, model_options, request, file_lists=None):
             production["bindings"] = str(bindings)
             if "nets" in generation:
                 production["deep-trace"] = "1"
+        if collecting:
+            archive = scratch / "profile"
+            archive.mkdir()
+            production["collect-evolution-db"] = str(archive)
+            groups, _ = topology(model_options["sim_threads"])
+            timing = (groups >= 4 and not observe and not model_options["backdoor"]
+                      and not any(k in production for k in ("waveform", "snapshot")))
+            if timing:
+                production["save-island-assign"] = str(archive / "island-assign.tsv")
+                production["emit-warmstart-dag"] = str(archive / "warmstart-dag.json")
+            (archive / "profile.json").write_text(json.dumps(dict(record, timing=timing)) + "\n")
+            generation.pop("collect-evolution-db")
         fallback = None
         if model_options.get("variant") == "fast":
             if observe:
@@ -891,6 +858,15 @@ clean-debug-pch:
             manifest["debug_history"] = "transfer_history(" in (model / manifest["header"]).read_text()
             if missing:
                 print(f"grhsim: warning: {missing} unavailable debug points, see debug-unavailable.tsv", file=sys.stderr)
+            (model / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+        if collecting:
+            if timing and not all((archive / name).is_file() for name in ("warmstart-dag.json", "island-assign.tsv")):
+                raise ValueError("missing hierarchical Evolution metadata")
+            manifest["collect_evolution_db"] = True
+            (model / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+        if "profile" in model_options:
+            (scratch / "evolution-match.json").replace(model / "evolution-match.json")
+            manifest["evolution_db"] = model_options["profile"][1]
             (model / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
         files = list(model.iterdir())
         replacing = (output / "manifest.json").exists()

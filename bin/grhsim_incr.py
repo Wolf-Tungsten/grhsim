@@ -46,6 +46,9 @@ class Incremental:
         self.verified_backup = None
         package = Path(wolvrix.__file__).parent
         tools = [Path(cli), Path(__file__), *sorted(package.glob("*.so")), *sorted(package.rglob("*.py"))]
+        if "evolution_db" in options or "collection" in options:
+            tools.extend(Path(cli).with_name(name) for name in
+                         ("grhsim_evolution.py", "grhsim_evolution_match.py", "grhsim_evolution_history.py"))
         self.key = hashlib.sha256(encode([str(Path.cwd()), request, options, self.inputs,
                                           [str(Path(path).resolve()) for path in self.inputs],
                                           [digest(path) for path in tools]])).hexdigest()

@@ -39,8 +39,9 @@ skill=$(grhsim --skill-path)
 test -s "$skill"
 grep -Fx 'name: grhsim' "$skill"
 grhsim --help | grep -F "$skill"
+grhsim-evolution --help | grep -F evolution.db
 root="$(dirname "$skill")/../.."
-for guide in README.md docs/{model,backdoor,coverage,waveform,xiangshan,uvm,four-state}.md wolvrix/docs/svvm-partition.md; do
+for guide in README.md docs/{evolution,model,backdoor,coverage,waveform,xiangshan,uvm,four-state}.md wolvrix/docs/svvm-partition.md; do
     test -s "$root/$guide"
 done
 cp -R "$root/example" .
